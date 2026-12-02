@@ -309,6 +309,30 @@ export function rotateSelection(deg = 90) {
   changed();
 }
 
+// Mirror the selection left-to-right, so + and − (and every other terminal)
+// swap sides. Several parts mirror around their shared center line.
+export function flipSelection() {
+  const parts = [...store.sel.parts].map(partById).filter(Boolean);
+  const groups = [...store.sel.groups].map(groupById).filter(Boolean);
+  if (!parts.length && !groups.length) return;
+  for (const g of groups) {
+    for (const p of store.state.parts) {
+      if (!parts.includes(p) && p.x >= g.x && p.x <= g.x + g.w && p.y >= g.y && p.y <= g.y + g.h) parts.push(p);
+    }
+  }
+  checkpoint();
+  const b = selectionBounds();
+  const cx = parts.length === 1 && !groups.length ? parts[0].x : b.x + b.w / 2;
+  for (const p of parts) {
+    // Mirroring the screen picture of a rotated part = flip it and reverse its turn.
+    p.flip = !p.flip;
+    p.rot = (360 - (p.rot || 0)) % 360;
+    p.x = snap(2 * cx - p.x);
+  }
+  for (const g of groups) g.x = snap(2 * cx - g.x - g.w);
+  changed();
+}
+
 // Bounds of the selected parts and boxes, in world coordinates.
 function selectionBounds() {
   const boxes = [...store.sel.parts].map(partById).filter(Boolean).map(partBox);
@@ -336,7 +360,10 @@ function rotateHandlesSVG() {
   // pointing the way it turns (like ↻ and ↺).
   const cw = { arc: 'M0 -7 A7 7 0 1 1 -7 0', head: 'M-7 -4.5 L-10.8 1 L-3.2 1 Z' };
   const ccw = { arc: 'M0 -7 A7 7 0 1 0 7 0', head: 'M7 -4.5 L10.8 1 L3.2 1 Z' };
-  return `<g class="rot-handles">${btnSVG(0, 90, 'Rotate right (R)', cw)}${btnSVG(36, -90, 'Rotate left (Shift+R)', ccw)}</g>`;
+  // Flip: two arrowheads pointing apart across a center line.
+  const flip = { arc: 'M0 -8 V8 M-3 0 H-8 M3 0 H8', head: 'M-10.5 0 L-6.5 -3.5 L-6.5 3.5 Z M10.5 0 L6.5 -3.5 L6.5 3.5 Z' };
+  return `<g class="rot-handles">${btnSVG(0, 90, 'Rotate right (R)', cw)}${btnSVG(36, -90, 'Rotate left (Shift+R)', ccw)}`
+    + `${btnSVG(72, 0, 'Flip left-to-right (M): swaps which side + and − are on', flip).replace('data-deg="0"', 'data-flip="1"')}</g>`;
 }
 
 export function duplicateSelection() {
@@ -372,8 +399,12 @@ export function selectAll() {
 function makeWire(a, b, pa, pb) {
   const w = { id: newId('w'), kind: pa.kind, a: { ...a }, b: { ...b } };
   if (pa.kind === 'pwr') {
+    // Start with a size both terminals take, preferring the device's own lead
+    // (18 AWG for SystemCore, 12 for a Kraken) over the board's maximum.
+    const fits = (g) => [pa, pb].every((p) => !p.accept || (g >= p.accept.min && g <= p.accept.max));
     const leads = [pa.lead, pb.lead].filter(Boolean);
-    w.gauge = leads.length ? Math.min(...leads) : 18;
+    const ok = leads.filter(fits);
+    w.gauge = ok.length ? Math.max(...ok) : leads.length ? Math.min(...leads) : 18;
     w.color = (pa.pol || pb.pol) === '-' ? 'Black' : 'Red';
   } else if (pa.kind === 'can') {
     // New CAN wires use the colors picked most recently.
@@ -463,7 +494,7 @@ function onPointerDown(e) {
   }
 
   const rotBtn = t.closest && t.closest('.rot-btn');
-  if (rotBtn) { e.stopPropagation(); rotateSelection(+rotBtn.dataset.deg); return; }
+  if (rotBtn) { e.stopPropagation(); if (rotBtn.dataset.flip) flipSelection(); else rotateSelection(+rotBtn.dataset.deg); return; }
 
   svg.setPointerCapture(e.pointerId);
   if (portEl) { startWire(portEl.dataset.part, portEl.dataset.port, pt, e); return; }
@@ -646,6 +677,7 @@ function onKeyDown(e) {
   if (k === 'delete' || k === 'backspace') { e.preventDefault(); deleteSelection(); }
   else if (k === 'escape') { if (draft) cancelDraft(); else clearSelection(); }
   else if (k === 'r') rotateSelection(e.shiftKey ? -90 : 90);
+  else if (k === 'm') flipSelection();
   else if (k === 'f') fitView();
   else if (k === 'g') boxSelection();
   else if (k === '=' || k === '+') zoomBy(1.2);

@@ -13,17 +13,21 @@ const MOT = '#495057';
 
 // ---------------------------------------------------------------- geometry
 
+// A part's own drawing coordinates → offset from its center on the canvas.
+// A flipped part is mirrored left-to-right first, then rotated.
+export const localPt = (part, x, y) => rotPt(part.flip ? -x : x, y, part.rot);
+
 export function portPos(part, portId) {
   const pt = PARTS[part.type].portMap[portId];
-  const [x, y] = rotPt(pt.x, pt.y, part.rot);
-  const [dx, dy] = rotPt(...dirVec(pt.dir), part.rot);
+  const [x, y] = localPt(part, pt.x, pt.y);
+  const [dx, dy] = localPt(part, ...dirVec(pt.dir));
   return { x: part.x + x, y: part.y + y, dx, dy };
 }
 
 // Axis-aligned box of a part in world coordinates.
 export function partBox(part) {
   const [bx, by, bw, bh] = PARTS[part.type].bbox;
-  const pts = [[bx, by], [bx + bw, by], [bx, by + bh], [bx + bw, by + bh]].map(([x, y]) => rotPt(x, y, part.rot));
+  const pts = [[bx, by], [bx + bw, by], [bx, by + bh], [bx + bw, by + bh]].map(([x, y]) => localPt(part, x, y));
   const xs = pts.map((p) => p[0]);
   const ys = pts.map((p) => p[1]);
   return { x: part.x + Math.min(...xs), y: part.y + Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
@@ -95,10 +99,24 @@ function ledsSVG(d, states) {
   }).join('');
 }
 
+// In a mirrored part, mirror each label back around its own anchor so it still
+// reads left-to-right, and swap start/end alignment so it fills the mirrored spot.
+const ANCHOR_SWAP = { start: 'end', end: 'start' };
+function unmirrorText(svg) {
+  return svg.replace(/<text\b([^>]*)>/g, (m, attrs) => {
+    const x = +((attrs.match(/\sx="([-\d.]+)"/) || [])[1] || 0);
+    const mx = `matrix(-1 0 0 1 ${2 * x} 0)`;
+    let a = attrs.replace(/text-anchor="(start|end)"/, (_, v) => `text-anchor="${ANCHOR_SWAP[v]}"`);
+    a = /\stransform="/.test(a) ? a.replace(/\stransform="([^"]*)"/, (_, t) => ` transform="${t} ${mx}"`) : `${a} transform="${mx}"`;
+    return `<text${a}>`;
+  });
+}
+
 export function partInnerSVG(part, { attached = new Set(), leds = null, ports = true } = {}) {
   const d = PARTS[part.type];
-  return leadsSVG(d) + d.draw(part, leds) + tagsSVG(d) + ledsSVG(d, leds)
+  const art = leadsSVG(d) + d.draw(part, leds) + tagsSVG(d) + ledsSVG(d, leds)
     + (ports ? d.ports.map((p) => portSVG(part, p, attached)).join('') : '');
+  return part.flip ? unmirrorText(art) : art;
 }
 
 export function partSVG(part, ctx) {
@@ -108,12 +126,12 @@ export function partSVG(part, ctx) {
   const cls = `part${ctx.selected.has(part.id) ? ' selected' : ''}${status ? ` st-${status}` : ''}`;
   const box = partBox(part);
   // Put the label on the side wires don't leave from, so wires don't run through it.
-  const dirs = d.ports.map((p) => rotPt(...dirVec(p.dir), part.rot)[1]);
+  const dirs = d.ports.map((p) => localPt(part, ...dirVec(p.dir))[1]);
   const above = dirs.some((dy) => dy > 0) && !dirs.some((dy) => dy < 0);
   const labelY = above ? box.y - part.y - (part.name ? 26 : 12) : box.y + box.h - part.y + 18;
   const title = part.name || (d.autoName ? d.autoName(part) : d.name);
   let s = `<g class="${cls}" data-id="${part.id}" transform="translate(${part.x} ${part.y})">`;
-  s += `<g transform="rotate(${part.rot || 0})">`;
+  s += `<g transform="rotate(${part.rot || 0})${part.flip ? ' scale(-1 1)' : ''}">`;
   s += `<rect class="outline" x="${bx - 9}" y="${by - 9}" width="${bw + 18}" height="${bh + 18}" rx="12"/>`;
   s += `<rect class="body-hit" x="${bx}" y="${by}" width="${bw}" height="${bh}"/>`;
   s += partInnerSVG(part, { attached: ctx.attached, leds: ctx.showStatus ? ctx.leds.get(part.id) : null });

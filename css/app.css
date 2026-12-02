@@ -176,6 +176,29 @@ kbd { font: 600 11px ui-monospace, Menlo, Consolas, monospace; background: #f1f3
 .sev-error { background: #fff5f5; } .sev-error .sev-dot { background: var(--danger); }
 .sev-warn { background: #fff9db; } .sev-warn .sev-dot { background: var(--warn); }
 .sev-info { background: #f1f3f5; } .sev-info .sev-dot { background: #868e96; }
+.guide { width: min(860px, calc(100vw - 32px)); max-height: min(640px, calc(100vh - 48px)); padding: 0; border: 0; border-radius: 10px; box-shadow: 0 12px 40px rgba(0,0,0,.25); }
+.guide[open] { display: flex; flex-direction: column; }
+.guide::backdrop { background: rgba(20,24,28,.4); }
+.g-head { display: flex; justify-content: space-between; align-items: center; padding: 10px 16px; border-bottom: 1px solid #e9ecef; font-weight: 700; font-size: 15px; }
+.g-close { border: 0; background: none; font-size: 22px; line-height: 1; cursor: pointer; color: #495057; }
+.g-body { display: flex; min-height: 0; flex: 1; }
+.g-nav { display: flex; flex-direction: column; gap: 2px; padding: 10px; border-right: 1px solid #e9ecef; min-width: 190px; }
+.g-nav button { text-align: left; border: 0; background: none; padding: 7px 10px; border-radius: 6px; cursor: pointer; font: inherit; font-size: 13px; }
+.g-nav button:hover { background: #f1f3f5; }
+.g-nav button.on { background: #e7f5ff; color: #1864ab; font-weight: 600; }
+.g-content { padding: 4px 20px 18px; overflow: auto; font-size: 13.5px; line-height: 1.55; }
+.g-content h3 { margin: 14px 0 8px; font-size: 16px; }
+.g-content h4 { margin: 14px 0 4px; }
+.g-content li { margin: 3px 0; }
+.g-table { border-collapse: collapse; width: 100%; margin: 6px 0 8px; font-size: 13px; }
+.g-table th, .g-table td { border: 1px solid #dee2e6; padding: 5px 8px; text-align: left; }
+.g-table th { background: #f8f9fa; }
+@media (max-width: 640px) { .g-body { flex-direction: column; } .g-nav { flex-direction: row; flex-wrap: wrap; border-right: 0; border-bottom: 1px solid #e9ecef; min-width: 0; } }
+.issue-fix { margin-top: 4px; color: #1c4e80; }
+.issue-fix b { font-weight: 600; }
+.issue-why { margin-top: 3px; font-size: 12px; color: #495057; }
+.issue-why summary { cursor: pointer; color: #1971c2; width: max-content; }
+.issue-why p { margin: 3px 0 0; }
 .all-good { margin: 4px; padding: 10px; border-radius: 6px; background: #ebfbee; color: #2b8a3e; font-weight: 600; line-height: 1.4; }
 
 /* ---------------------------------------------------------------- toast */

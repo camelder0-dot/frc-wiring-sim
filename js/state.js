@@ -146,6 +146,7 @@ export function normalize(raw) {
   const s = { ...emptyState(), ...(raw || {}) };
   s.parts = (Array.isArray(s.parts) ? s.parts : []).filter((p) => p && PARTS[p.type]).map((p) => ({
     id: String(p.id), type: p.type, x: +p.x || 0, y: +p.y || 0, rot: +p.rot || 0,
+    ...(p.flip ? { flip: true } : {}),
     name: typeof p.name === 'string' ? p.name : '',
     props: { ...structuredClone(PARTS[p.type].defaults || {}), ...(p.props || {}) },
   }));

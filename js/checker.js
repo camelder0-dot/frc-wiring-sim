@@ -22,6 +22,16 @@ class UnionFind {
   union(a, b) { const ra = this.find(a); const rb = this.find(b); if (ra !== rb) this.parent.set(ra, rb); }
 }
 
+const WHY_GAUGE = 'A breaker protects the wire behind it. If the wire is too thin for the breaker, it can overheat and melt before the breaker trips. Lower AWG numbers are thicker wire: 12 AWG for 40A, 14 for 30A, 18 for 20A, 22 for 5A.';
+
+// Largest breaker a wire of this gauge can sit behind (inverse of requiredGauge).
+export function maxAmpsFor(gauge) {
+  if (gauge <= 12) return 40;
+  if (gauge <= 14) return 30;
+  if (gauge <= 18) return 20;
+  return 5;
+}
+
 // Smallest (thinnest) wire allowed for a breaker or fuse size.
 export function requiredGauge(amps) {
   if (!amps) return null;
@@ -33,13 +43,54 @@ export function requiredGauge(amps) {
 
 const K = (part, port) => `${part}|${port}`;
 
+// Plain-language "how to fix" and "why" for each kind of problem. Issues that set
+// their own fix/why above keep them.
+const EXPLAIN = [
+  [/dead short|shorted to −|\+ and − are wired together/, 'Find the wire joining + to − and delete it (drag its end off the terminal).', 'A short lets current flow straight from + to − with nothing in between. On a real robot that trips the breaker instantly or melts wires.'],
+  [/Reversed polarity/, 'Swap the two wires so red (+) goes to + and black (−) goes to −.', 'Most electronics are damaged or won’t turn on if + and − are swapped.'],
+  [/is on battery −/, 'Move the breaker to the battery + wire.', 'The main breaker is the robot’s on/off switch and safety cutoff. It must interrupt the + side.'],
+  [/bypassed/, 'Make sure the breaker’s two terminals go to different wires: one to battery +, one to the power distribution input +.', 'If both sides of the breaker are on the same wire, it can’t turn anything off.'],
+  [/switched off/, 'Click the main breaker and turn on “Switched on”.', 'The main breaker is also the robot’s power switch.'],
+  [/isn’t connected to anything|isn’t connected to battery \+|isn’t connected\.$|main power|main input/, 'Battery + → main breaker → power distribution input +. Battery − → power distribution input −. Use 6 AWG for all of it.', 'Every robot is powered through one path: battery, 120A main breaker, then the power distribution board, which feeds everything else.'],
+  [/straight to the battery/, 'Move this wire to its own channel on the power distribution board.', 'Each device needs its own breaker or fuse so a fault on it can’t take out the whole robot.'],
+  [/has no power wires|power \+ isn’t connected|power − isn’t connected|doesn’t reach a power distribution|doesn’t reach a PDH/, 'Drag from the device’s red + lead to a channel + on the power distribution board, and from its black − lead to the same channel’s −.', 'Every powered device gets its own channel, so each one is protected by its own breaker.'],
+  [/goes to a different channel/, 'Move the − wire to the − terminal of the same channel as the + wire.', 'Keeping + and − on the same channel keeps current paths simple and makes the robot easier to troubleshoot.'],
+  [/has no breaker or fuse/, 'Click the power distribution board and pick a breaker for that channel under Breakers & fuses.', 'With no breaker or fuse in the slot, that channel has no power.'],
+  [/channels must never be joined/, 'Delete the wire joining the two channels.', 'Each channel has its own breaker. Joining channels defeats that protection.'],
+  [/Each motor controller needs its own/, 'Give each motor its own channel and breaker.', 'Motors can draw up to 40A each. Sharing a channel would overload the breaker, and FRC rules require one per motor controller.'],
+  [/Give the controller and radio their own/, 'Give SystemCore and the radio their own channels.', 'If another device on the same channel faults, the controller or radio would lose power with it.'],
+  [/switchable channel/, 'Move it to an always-on low-current channel (20–22 on a REV PDH).', 'The switchable channel can be turned off by robot code, so the controller or radio could lose power.'],
+  [/is on low-current/, 'Move the motor to a high-current channel with a 40A breaker.', 'Low-current channels are fused at 15A, far below what a motor can pull.'],
+  [/is on high-current/, 'Move it to a low-current channel with a 10A fuse.', 'A small fuse protects the thin wire to the controller or radio. A 40A breaker would let that wire overheat first.'],
+  [/is the usual choice/, 'Change that channel’s breaker to 10A (click the power distribution board, then Breakers & fuses).', 'SystemCore and the radio draw only a few amps. A 10A breaker protects their thin 18 AWG wire.'],
+  [/isn’t wired to CAN|doesn’t reach SystemCore/, 'Run a CAN wire from a SystemCore CAN port, through each device one after another, to the last device.', 'CAN is a single chain. Every device has to be on a chain that starts at the controller, or the controller can’t talk to it.'],
+  [/wired into one chain/, 'Give each SystemCore CAN port its own chain.', 'Each CAN port is a separate bus with its own termination.'],
+  [/only terminated at SystemCore/, 'Add a CAN Terminator on the last device’s free CAN wire (or turn on a REV PDH’s termination if it is last).', 'A CAN bus needs a 120Ω resistor at each end. SystemCore is one end; without the other, signals bounce back and devices drop out.'],
+  [/terminators|in the middle of the chain/, 'Keep exactly two: SystemCore and the device at the far end. Turn off or remove the others.', 'Extra terminators overload the bus and cause errors.'],
+  [/use CAN ID/, 'Click one of the devices and change its CAN ID.', 'The controller finds devices by type and ID. Two of the same type with the same ID clash, and neither works right.'],
+  [/with Ethernet|RIO port|isn’t connected to a radio/, 'Run an Ethernet cable from the radio’s RIO port to SystemCore’s ETH port.', 'The radio is how the driver station reaches the robot, and the RIO port is the one meant for the controller.'],
+  [/DS port/, 'Move the cable to AUX1 or AUX2.', 'The DS port is for plugging in a laptop to tether. Robot devices go on AUX ports.'],
+  [/Ethernet/, 'Run an Ethernet cable from the Limelight to a radio AUX port or SystemCore.', 'The Limelight sends its targeting data over the network.'],
+  [/USB/, 'Plug the camera into one of SystemCore’s USB ports.', 'USB cameras get their power and send video over the USB cable.'],
+  [/into a motor controller/, 'Plug the motor into a SPARK MAX or SPARK Flex.', 'NEO and Vortex motors have no controller inside; they need a separate one.'],
+  [/no motor plugged in/, 'Connect a NEO or Vortex to the controller’s motor port.', 'A motor controller on its own doesn’t move anything.'],
+  [/more than one battery/, 'Remove the extra battery.', 'FRC robots run on exactly one battery.'],
+  [/still needs/, 'Drag the missing parts in from the left.', 'Every FRC robot needs a battery, main breaker, power distribution board, controller and radio.'],
+];
+function explain(i) {
+  if (i.fix) return i;
+  const r = EXPLAIN.find(([re]) => re.test(i.msg));
+  return r ? { ...i, fix: r[1], why: i.why || r[2] } : i;
+}
+
 export function runCheck(state) {
   const issues = [];
   const parts = state.parts;
   const names = displayNames(state);
   const N = (p) => names.get(typeof p === 'string' ? p : p.id);
   const D = (p) => PARTS[p.type];
-  const add = (sev, msg, partIds = [], wireIds = []) => issues.push({ sev, msg, parts: partIds, wires: wireIds });
+  // extra: { fix: 'what to do', why: 'the reason behind the rule' }
+  const add = (sev, msg, partIds = [], wireIds = [], extra = {}) => issues.push({ sev, msg, parts: partIds, wires: wireIds, ...extra });
   const ofType = (...types) => parts.filter((p) => types.includes(p.type));
   const pdList = parts.filter((p) => D(p).pd);
   const PD = (p) => D(p).pd;
@@ -219,27 +270,60 @@ export function runCheck(state) {
     }
   }
 
-  // Wire sizes.
+  // Wire sizes. A wire has to fit the terminals at both ends AND be thick enough
+  // for the breaker feeding it. When those can't both be true (a small device
+  // terminal on a big breaker), the fix is the breaker, so say that once.
+  const conflictChannels = new Set();
   for (const w of state.wires) {
     if (w.kind !== 'pwr') continue;
     const g = w.gauge || 18;
-    for (const end of [w.a, w.b]) {
+    const ends = [w.a, w.b].map((end) => {
       const p = byId.get(end.part);
       const pt = D(p).portMap[end.port];
-      const acc = acceptOf(p, pt);
-      if (!acc) continue;
-      if (g < acc.min) add('error', `${g} AWG is too thick for ${pt.label} on ${N(p)} (fits ${acc.min}–${acc.max} AWG).`, [p.id], [w.id]);
-      else if (g > acc.max) add('error', `${g} AWG is too thin for ${pt.label} on ${N(p)} (fits ${acc.min}–${acc.max} AWG).`, [p.id], [w.id]);
-    }
+      return { p, pt, acc: acceptOf(p, pt) };
+    });
+    const fits = ends.filter((e) => e.acc);
+    const lo = Math.max(0, ...fits.map((e) => e.acc.min)); // thickest wire every terminal takes
+    const hi = Math.min(99, ...fits.map((e) => e.acc.max)); // thinnest wire every terminal takes
+
     const n = net(w.a.part, w.a.port);
-    if (batPlus.has(n) || batMinus.has(n) || switched.has(n) || behindOpenBreaker.has(n)) {
-      if (g > 6) add('error', `Main power wiring (battery → main breaker → power distribution) must be 6 AWG or thicker. This wire is ${g} AWG.`, [], [w.id]);
+    const isMain = batPlus.has(n) || batMinus.has(n) || switched.has(n) || behindOpenBreaker.has(n);
+    let req = null;
+    let maxAmps = 0;
+    let chan = null;
+    if (isMain) req = 6;
+    else {
+      const chans = [...(sources.get(n) || []), ...(grounds.get(n) || [])].filter((s) => isWired(s.pdh.id, `ch${s.ch}+`) || isWired(s.pdh.id, `ch${s.ch}-`));
+      for (const c of chans) if (amps(c) > maxAmps) { maxAmps = amps(c); chan = c; }
+      req = requiredGauge(maxAmps);
+    }
+
+    // Impossible: the breaker needs thicker wire than the device's terminal can take.
+    const small = fits.filter((e) => e.acc.min > (req || 99)).sort((x, y) => y.acc.min - x.acc.min)[0];
+    if (!isMain && req && small && chan) {
+      const key = `${chan.pdh.id}|${chan.ch}`;
+      if (!conflictChannels.has(key)) {
+        conflictChannels.add(key);
+        const role = D(small.p).power && D(small.p).power.role;
+        const best = maxAmpsFor(small.acc.min);
+        const suggest = ['core', 'radio'].includes(role) || small.p.type === 'limelight' ? 10 : best;
+        add('error', `${N(small.p)} is on ${chName(chan)}, which has a ${maxAmps}A breaker. A ${maxAmps}A circuit needs ${req} AWG wire, but its power terminal only fits ${small.acc.min}–${small.acc.max} AWG, so no wire size works.`,
+          [small.p.id, chan.pdh.id], state.wires.filter((x) => x.kind === 'pwr' && (x.a.part === small.p.id || x.b.part === small.p.id)).map((x) => x.id),
+          { fix: `Change the breaker in ${chName(chan)} to ${suggest}A (click the ${D(chan.pdh).short}, then Breakers & fuses). Then use ${Math.max(small.acc.min, requiredGauge(suggest))} AWG wire.`, why: `Small devices have small terminals that only take thin wire, and thin wire is only safe on a small breaker (${small.acc.min} AWG is good up to ${best}A). ${WHY_GAUGE}` });
+      }
       continue;
     }
-    const chans = [...(sources.get(n) || []), ...(grounds.get(n) || [])].filter((s) => isWired(s.pdh.id, `ch${s.ch}+`) || isWired(s.pdh.id, `ch${s.ch}-`));
-    const maxAmps = Math.max(0, ...chans.map(amps));
-    const req = requiredGauge(maxAmps);
-    if (req && g > req) add('error', `A ${maxAmps}A circuit needs ${req} AWG wire or thicker. This wire is ${g} AWG.`, [], [w.id]);
+
+    // Best size for this wire: fits every terminal and is thick enough for the breaker.
+    const top = Math.min(hi, req || 99);
+    const bestG = top >= lo ? top : null;
+    const tip = (x) => (x ? `Click the wire and set Wire size to ${x} AWG.` : 'Click the wire to change its size.');
+    for (const e of fits) {
+      if (g < e.acc.min) add('error', `${g} AWG is too thick for ${e.pt.label} on ${N(e.p)} (it fits ${e.acc.min}–${e.acc.max} AWG).`, [e.p.id], [w.id], { fix: tip(bestG), why: 'Every terminal has a range of wire it can clamp. Wire that is too thick won’t fit; wire that is too thin won’t be held tight and can pull out or heat up.' });
+      else if (g > e.acc.max) add('error', `${g} AWG is too thin for ${e.pt.label} on ${N(e.p)} (it fits ${e.acc.min}–${e.acc.max} AWG).`, [e.p.id], [w.id], { fix: tip(bestG), why: 'Every terminal has a range of wire it can clamp. Wire that is too thin won’t be held tight and can pull out or heat up.' });
+    }
+    if (isMain && g > 6) add('error', `Main power wiring (battery → main breaker → power distribution) must be 6 AWG or thicker. This wire is ${g} AWG.`, [], [w.id], { fix: tip(bestG || 6), why: 'Everything on the robot draws through the main power wires, up to the 120A main breaker. FRC rules require 6 AWG (or thicker) there.' });
+    else if (!isMain && req && g > req) add('error', `A ${maxAmps}A circuit needs ${req} AWG wire or thicker. This wire is ${g} AWG.`, [], [w.id], { fix: ends.some((e) => D(e.p).power && D(e.p).power.role === 'motor') ? tip(bestG) : `${tip(bestG)} Or, if this device draws little current, use a smaller breaker in ${chName(chan)}.`, why: WHY_GAUGE });
   }
 
   // ============================================================ motors without controllers
@@ -459,6 +543,7 @@ export function runCheck(state) {
     }
   }
 
+  for (let k = 0; k < issues.length; k++) issues[k] = explain(issues[k]);
   issues.sort((a, b) => sevRank[b.sev] - sevRank[a.sev]);
   const counts = { error: 0, warn: 0, info: 0 };
   for (const i of issues) counts[i.sev]++;

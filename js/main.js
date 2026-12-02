@@ -5,6 +5,7 @@ import { initEditor, render, requestRender, fitView, zoomBy, exportPNG } from '.
 import { initPalette, initInspector, renderInspector, renderProblems, toast, hint, focusName } from './ui.js';
 import { runCheck } from './checker.js';
 import { buildExample } from './example.js';
+import { openGuide } from './guide.js';
 import { encodeState, decodeState } from './share.js';
 
 const $ = (id) => document.getElementById(id);
@@ -25,6 +26,7 @@ initEditor($('canvas'), {
 initPalette($('palette'));
 initInspector($('inspector'));
 hint(null);
+$('btn-guide').addEventListener('click', () => openGuide());
 
 function refreshChrome(force = false) {
   $('btn-undo').disabled = !store.undoStack.length;

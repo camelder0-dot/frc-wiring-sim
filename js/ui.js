@@ -10,9 +10,10 @@ import {
 } from './state.js';
 import { partIconSVG } from './render.js';
 import {
-  addAtCenter, rotateSelection, duplicateSelection, boxSelection, centerOn, KIND_NAMES, requestRender,
+  addAtCenter, rotateSelection, flipSelection, duplicateSelection, boxSelection, centerOn, KIND_NAMES, requestRender,
 } from './editor.js';
 import { requiredGauge } from './checker.js';
+import { openGuide } from './guide.js';
 
 // ---------------------------------------------------------------- tiny DOM helper
 
@@ -200,9 +201,27 @@ function propControl(part, pr) {
   return null;
 }
 
+// Which guide section explains a problem.
+function guideTopic(msg) {
+  if (/AWG|breaker in|fuse|A circuit|high-current|low-current|usual choice/.test(msg)) return 'gauge';
+  if (/CAN/.test(msg)) return 'can';
+  if (/Ethernet|USB|radio|DS port|RIO/.test(msg)) return 'net';
+  return 'power';
+}
+
+// Message, then "How to fix", then a tap-to-open "Why?" explanation.
+function issueBody(i) {
+  return h('div', { class: 'issue-body' },
+    h('div', { class: 'issue-msg' }, i.msg),
+    i.fix ? h('div', { class: 'issue-fix' }, h('b', {}, 'How to fix: '), i.fix) : null,
+    i.why ? h('details', { class: 'issue-why', onclick: (e) => e.stopPropagation() },
+      h('summary', {}, 'Why?'), h('p', {}, i.why, ' ',
+        h('a', { href: '#', onclick: (e) => { e.preventDefault(); openGuide(guideTopic(i.msg)); } }, 'Read more in the guide'))) : null);
+}
+
 function issueList(issues) {
   if (!issues.length) return null;
-  return h('ul', { class: 'issues compact' }, issues.map((i) => h('li', { class: `sev-${i.sev}` }, h('span', { class: 'sev-dot' }), h('span', {}, i.msg))));
+  return h('ul', { class: 'issues compact' }, issues.map((i) => h('li', { class: `sev-${i.sev}` }, h('span', { class: 'sev-dot' }), issueBody(i))));
 }
 
 function partPanel(part, names) {
@@ -217,7 +236,7 @@ function partPanel(part, names) {
       h('div', {}, h('div', { class: 'insp-title' }, d.name), h('div', { class: 'insp-sub' }, names.get(part.id)))),
     field('Name', textInput(part.name, 'e.g. FL Drive, Intake roller', (v) => { part.name = v; }, 'name-input')),
     (d.props || []).map((pr) => propControl(part, pr)),
-    h('div', { class: 'row-btns' }, btn('↺ Rotate left', () => rotateSelection(-90)), btn('↻ Rotate right', () => rotateSelection(90))),
+    h('div', { class: 'row-btns' }, btn('↺ Rotate left', () => rotateSelection(-90)), btn('↻ Rotate right', () => rotateSelection(90)), btn('⇋ Flip', flipSelection)),
     h('div', { class: 'row-btns' }, btn('Duplicate', duplicateSelection), btn('Delete', deleteSelection, 'danger')),
     issues.length ? issueList(issues)
       : store.check && (d.power || d.can) ? h('div', { class: 'ok-note' }, powered === false ? 'Not powered yet.' : 'Wired correctly.') : null,
@@ -299,7 +318,7 @@ function groupPanel(g) {
         onclick: () => { checkpoint(); g.color = name; changed(); },
       })))),
     h('p', { class: 'muted' }, `${count} part${count === 1 ? '' : 's'} inside. Drag the title or the dashed edge to move the box with everything in it. Drag the corner to resize.`),
-    h('div', { class: 'row-btns' }, btn('↺ Rotate left', () => rotateSelection(-90)), btn('↻ Rotate right', () => rotateSelection(90))),
+    h('div', { class: 'row-btns' }, btn('↺ Rotate left', () => rotateSelection(-90)), btn('↻ Rotate right', () => rotateSelection(90)), btn('⇋ Flip', flipSelection)),
     h('p', { class: 'muted small' }, 'Rotating a box turns everything inside it too.'),
     h('div', { class: 'row-btns' }, btn('Delete box', deleteSelection, 'danger')),
     h('p', { class: 'muted small' }, 'Deleting the box keeps the parts inside it.'));
@@ -317,6 +336,7 @@ function multiPanel() {
       parts.size ? btn('Put in labeled box', boxSelection, 'primary') : null,
       parts.size || groups.size ? btn('↺', () => rotateSelection(-90)) : null,
       parts.size || groups.size ? btn('↻ Rotate', () => rotateSelection(90)) : null,
+      parts.size || groups.size ? btn('⇋ Flip', flipSelection) : null,
       parts.size ? btn('Duplicate', duplicateSelection) : null,
       btn('Delete', deleteSelection, 'danger')));
 }
@@ -332,6 +352,7 @@ function emptyPanel(onExample) {
     h('h4', {}, 'Shortcuts'),
     h('ul', { class: 'keys' },
       h('li', {}, h('kbd', {}, 'R'), 'Rotate'),
+      h('li', {}, h('kbd', {}, 'M'), 'Flip (swap + and − sides)'),
       h('li', {}, h('kbd', {}, 'Del'), 'Delete'),
       h('li', {}, h('kbd', {}, 'Ctrl'), '+', h('kbd', {}, 'D'), 'Duplicate'),
       h('li', {}, h('kbd', {}, 'G'), 'Box the selected parts'),
@@ -375,5 +396,5 @@ export function renderProblems(root, badge) {
       centerOn([...ids]);
       requestRender();
     },
-  }, h('span', { class: 'sev-dot' }), h('span', {}, i.msg)))));
+  }, h('span', { class: 'sev-dot' }), issueBody(i)))));
 }
