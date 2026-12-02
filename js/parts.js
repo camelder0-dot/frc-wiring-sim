@@ -712,24 +712,33 @@ def({
 <text y="0" class="pt light" font-size="9" font-weight="800">SB50</text>`,
 });
 
+// WAGO 221 lever nut, drawn like the real one: a clear body with one orange
+// lever per slot, and each wire entering right under its lever (the bottom
+// here). Slots are spaced wide enough that wires don't bunch up.
+const WAGO_PITCH = 30;
 function wagoDef(type, name, count) {
-  const xs = Array.from({ length: count }, (_, i) => (i - (count - 1) / 2) * 18);
-  const half = (count * 18) / 2 + 6;
-  const ports = xs.map((x, i) => P(`p${i + 1}`, `Slot ${i + 1}`, 'pwr', x, 34, 'd', { from: [x, 18] }));
+  const xs = Array.from({ length: count }, (_, i) => (i - (count - 1) / 2) * WAGO_PITCH);
+  const half = (count * WAGO_PITCH) / 2 + 4;
+  const ports = xs.map((x, i) => P(`p${i + 1}`, `Slot ${i + 1}`, 'pwr', x, 38, 'd', { from: [x, 20] }));
   def({
     type,
     name,
     cat: 'connectors',
-    desc: `WAGO 221 lever nut: joins ${count} wires into one. Fits 12–24 AWG. Handy for splitting one low-current channel to several small devices.`,
-    bbox: [-half, -24, half * 2, 64],
+    desc: `WAGO 221 lever nut: ${count} slots that are all connected inside. Lift a lever, push the stripped wire in under it, close the lever. Fits 12–24 AWG. ${count === 2
+      ? 'Joins two wires end to end, to extend or splice a wire.'
+      : `Joins ${count} wires at one point, usually one wire in from a channel and ${count - 1} out to small devices that share it. Everything on it shares that channel’s breaker, so every wire must be thick enough for that breaker.`}`,
+    bbox: [-half, -22, half * 2, 66],
     ports,
     links: ports.slice(1).map((p) => ['p1', p.id]),
     connector: true,
     accept: () => ({ min: 12, max: 24 }),
-    draw: () => `<rect x="${-half}" y="-18" width="${half * 2}" height="36" rx="5" fill="#e6eef5" stroke="#8d96a0" stroke-width="1.5"/>
-${xs.map((x) => `<rect x="${x - 6}" y="-24" width="12" height="18" rx="2" fill="#f08c2e" stroke="#b35a00" stroke-width="1"/>`).join('')}`,
+    draw: () => `<rect x="${-half}" y="-18" width="${half * 2}" height="38" rx="4" fill="#dfe7ee" fill-opacity="0.85" stroke="#8d96a0" stroke-width="1.5"/>
+${xs.map((x, i) => `<text x="${x}" y="-8" class="pt muted" font-size="8">${i + 1}</text>
+<rect x="${x - 10}" y="-2" width="20" height="18" rx="3" fill="#f08c2e" stroke="#b35a00" stroke-width="1"/>
+<circle cx="${x}" cy="20" r="3.2" fill="#495057"/>`).join('')}`,
   });
 }
+wagoDef('wago2', 'WAGO 2-way', 2);
 wagoDef('wago3', 'WAGO 3-way', 3);
 wagoDef('wago5', 'WAGO 5-way', 5);
 
