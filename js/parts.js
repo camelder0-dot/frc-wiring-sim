@@ -149,12 +149,12 @@ def({
   name: 'SystemCore',
   cat: 'control',
   dark: true,
-  desc: 'The FRC robot controller that replaces the roboRIO. Power and 5 CAN FD buses use 2-pin Weidmüller plugs (18 AWG power, 22 AWG CAN); every CAN bus is terminated inside the controller. Also 4 USB-A, 1 Ethernet, an OLED screen and POWER / MODE / STATUS lights. Power it from a 10A channel. Connector edges are approximate until final hardware ships.',
+  desc: 'The FRC robot controller that replaces the roboRIO starting in 2027 (2026 robots still use the roboRIO). Power and 5 CAN FD buses use 2-pin Weidmüller plugs (18 AWG power, 22 AWG CAN); every CAN bus is terminated inside the controller. Also 4 USB-A, 1 Ethernet, an OLED screen and POWER / MODE / STATUS lights. Power it from a 10A channel. Connector edges are approximate until final hardware ships.',
   docs: 'https://downloads.limelightvision.io/documents/systemcore_specifications_june15_2025_alpha.pdf',
   bbox: [-190, -112, 400, 224],
   ports: [
-    P('v+', 'Power + (Weidmüller)', 'pwr', -150, 106, 'd', { pol: '+', from: [-150, 80], accept: { min: 16, max: 22 }, lead: 18, tag: '+' }),
-    P('v-', 'Power − (Weidmüller)', 'pwr', -128, 106, 'd', { pol: '-', from: [-128, 80], accept: { min: 16, max: 22 }, lead: 18, tag: '−' }),
+    P('v+', 'Power + (Weidmüller)', 'pwr', -150, 106, 'd', { pol: '+', from: [-150, 80], accept: { min: 18, max: 18 }, lead: 18, tag: '+' }),
+    P('v-', 'Power − (Weidmüller)', 'pwr', -128, 106, 'd', { pol: '-', from: [-128, 80], accept: { min: 18, max: 18 }, lead: 18, tag: '−' }),
     ...[0, 1, 2, 3, 4].map((i) => P(`can${i}`, `CAN FD bus ${i}`, 'can', -78 + i * 50, 106, 'd', { from: [-78 + i * 50, 80], tag: `CAN${i}`, bus: i })),
     P('eth1', 'Ethernet (Gigabit)', 'eth', 204, -58, 'r', { from: [170, -58], tag: 'ETH' }),
     ...[0, 1, 2, 3].map((i) => P(`usb${i + 1}`, `USB-A ${i + 1}`, 'usb', 204, -22 + i * 26, 'r', { from: [170, -22 + i * 26], tag: `USB${i + 1}` })),
@@ -187,6 +187,7 @@ def({
   type: 'radio',
   name: 'VH-109 Radio',
   cat: 'control',
+  dark: true,
   desc: 'The FRC robot radio from Vivid-Hosting. 12V into its Weidmüller plug from a 10A channel. Plug SystemCore into the RIO port; AUX1/AUX2 can feed a Limelight; DS is for tethering a laptop. Lights: PWR, SYS (blinks once a second when it can’t reach the field, solid on the field), 2.4G, 6G and RIO link.',
   docs: 'https://frc-radio.vivid-hosting.net/overview/led-status-indications',
   bbox: [-122, -66, 244, 148],
@@ -200,13 +201,13 @@ def({
   ],
   power: { plus: 'v+', minus: 'v-', role: 'radio' },
   leds: [[-56, -38, 4.5], [-28, -38, 4.5], [0, -38, 4.5], [28, -38, 4.5], [56, -38, 4.5]],
-  draw: () => `<rect x="-98" y="-60" width="196" height="116" rx="12" fill="#f4f5f6" stroke="#8d96a0" stroke-width="2"/>
+  draw: () => `<rect x="-98" y="-60" width="196" height="116" rx="12" fill="#1e2124" stroke="#0b0c0d" stroke-width="2"/>
 <rect x="-104" y="-26" width="8" height="48" rx="2" fill="#2b2b2b"/>
-<text x="-56" y="-50" class="pt muted" font-size="7">PWR</text><text x="-28" y="-50" class="pt muted" font-size="7">SYS</text>
-<text y="-50" class="pt muted" font-size="7">2.4G</text><text x="28" y="-50" class="pt muted" font-size="7">6G</text><text x="56" y="-50" class="pt muted" font-size="7">RIO</text>
-<text y="-8" class="pt" font-size="19" font-weight="800">VH-109</text>
-<text y="12" class="pt muted" font-size="9" letter-spacing="1">VIVID-HOSTING RADIO</text>
-${[-57, -19, 19, 57].map((x) => `<rect x="${x - 13}" y="30" width="26" height="22" rx="2" fill="#3a3d42"/><rect x="${x - 7}" y="44" width="14" height="6" fill="#1b1b1b"/>`).join('')}`,
+<text x="-56" y="-50" class="pt dim" font-size="7">PWR</text><text x="-28" y="-50" class="pt dim" font-size="7">SYS</text>
+<text y="-50" class="pt dim" font-size="7">2.4G</text><text x="28" y="-50" class="pt dim" font-size="7">6G</text><text x="56" y="-50" class="pt dim" font-size="7">RIO</text>
+<text y="-8" class="pt light" font-size="19" font-weight="800">VH-109</text>
+<text y="12" class="pt dim" font-size="9" letter-spacing="1">VIVID-HOSTING RADIO</text>
+${[-57, -19, 19, 57].map((x) => `<rect x="${x - 13}" y="30" width="26" height="22" rx="2" fill="#4a4f56"/><rect x="${x - 7}" y="44" width="14" height="6" fill="#1b1b1b"/>`).join('')}`,
 });
 
 // ---------------------------------------------------------------- power
@@ -216,7 +217,7 @@ def({
   name: 'Battery',
   cat: 'power',
   dark: true,
-  desc: '12V robot battery. + goes to the 120A main breaker, − goes straight to the PDH. Use 6 AWG wire for the whole main power path.',
+  desc: '12V robot battery. + goes to the 120A main breaker, − goes straight to the power distribution board (PDP or PDH) − input. Use 6 AWG wire for the whole main power path.',
   bbox: [-110, -104, 220, 179],
   ports: [
     P('+', 'Battery +', 'pwr', -70, -98, 'u', { pol: '+', from: [-70, -86], accept: { min: 4, max: 6 }, lead: 6 }),
@@ -236,11 +237,11 @@ def({
   name: 'Main Breaker',
   cat: 'power',
   dark: true,
-  desc: '120A main breaker. Battery + goes in one side, the PDH + input comes out the other. Every other device is protected by its own PDH breaker or fuse.',
+  desc: '120A main breaker. Battery + goes in one side, and the other side goes to the power distribution board’s + input. Every other device is protected by its own breaker or fuse on that board.',
   bbox: [-68, -35, 136, 70],
   ports: [
     P('bat', 'Terminal (battery side)', 'pwr', -62, 12, 'l', { from: [-45, 12], accept: { min: 4, max: 6 }, lead: 6 }),
-    P('out', 'Terminal (PDH side)', 'pwr', 62, 12, 'r', { from: [45, 12], accept: { min: 4, max: 6 }, lead: 6 }),
+    P('out', 'Terminal (power distribution side)', 'pwr', 62, 12, 'r', { from: [45, 12], accept: { min: 4, max: 6 }, lead: 6 }),
   ],
   defaults: { closed: true },
   props: [{ key: 'closed', label: 'Switched on', type: 'bool' }],
@@ -438,7 +439,7 @@ def({
   name: 'Kraken X60',
   cat: 'motors',
   dark: true,
-  desc: 'Brushless motor with a built-in Talon FX controller. Ships with 10 AWG power leads and a 22 AWG twisted CAN pair. Give it its own 40A PDH channel (0–19).',
+  desc: 'Brushless motor with a built-in Talon FX controller. Ships with 10 AWG power leads and a 22 AWG twisted CAN pair. Give it its own 40A channel (any PDP 2.0 channel, or PDH channels 0–19).',
   docs: 'https://docs.wcproducts.com/welcome/electronics/kraken-x60',
   bbox: [-75, -75, 150, 196],
   ports: motorPorts(75, 116, 20),
@@ -455,7 +456,7 @@ def({
   name: 'Kraken X44',
   cat: 'motors',
   dark: true,
-  desc: 'Smaller brushless motor with a built-in Talon FX controller. Ships with 10 AWG power leads and a 22 AWG twisted CAN pair. Give it its own PDH channel (0–19).',
+  desc: 'Smaller brushless motor with a built-in Talon FX controller. Ships with 10 AWG power leads and a 22 AWG twisted CAN pair. Give it its own 40A channel (any PDP 2.0 channel, or PDH channels 0–19).',
   docs: 'https://docs.wcproducts.com/welcome/electronics/kraken-x44/kraken-x44-motor',
   bbox: [-58, -58, 116, 162],
   ports: motorPorts(58, 99, 18),
@@ -472,7 +473,7 @@ def({
   name: 'Falcon 500',
   cat: 'other',
   dark: true,
-  desc: 'Older brushless motor with a built-in Talon FX controller. Same wiring as a Kraken: power from its own PDH channel and a CAN daisy chain.',
+  desc: 'Older brushless motor with a built-in Talon FX controller. Same wiring as a Kraken: power from its own 40A channel and a CAN daisy chain.',
   bbox: [-51, -51, 102, 141],
   ports: motorPorts(46, 84, 18, 12),
   links: [['canA', 'canB']],
@@ -492,7 +493,7 @@ def({
   name: 'SPARK MAX',
   cat: 'other',
   dark: true,
-  desc: 'REV motor controller for NEO and NEO 550 motors. Power from its own PDH channel, CAN in a daisy chain, and the motor plugs into the bottom.',
+  desc: 'REV motor controller for NEO and NEO 550 motors. Power from its own 40A channel, CAN in a daisy chain, and the motor plugs into the bottom.',
   bbox: [-72, -38, 144, 92],
   ports: sparkPorts(),
   links: [['canA', 'canB']],
@@ -557,7 +558,7 @@ def({
   name: 'Limelight 4',
   cat: 'sensors',
   dark: true,
-  desc: 'Smart vision camera. 3.5–24V into its Weidmüller plug (18–20 AWG, on a 5A or 10A channel), and Gigabit Ethernet to a radio AUX port or SystemCore. Its status lights sweep slowly when it sees no targets and quickly when it does.',
+  desc: 'Smart vision camera. 5–26V into its Weidmüller plug (18–20 AWG, on a 5A or 10A channel), and Gigabit Ethernet to a radio AUX port or SystemCore. Its status lights sweep slowly when it sees no targets and quickly when it does.',
   docs: 'https://docs.limelightvision.io/docs/docs-limelight/getting-started/limelight-4',
   bbox: [-100, -60, 200, 146],
   ports: [
@@ -661,7 +662,7 @@ def({
   type: 'sb50',
   name: 'SB50 Connector',
   cat: 'connectors',
-  desc: 'Anderson SB50, the large crimp connector used to plug the battery into the robot. Fits 6–10 AWG wire.',
+  desc: 'Anderson SB50, the large crimp connector used to plug the battery into the robot. Takes 6–16 AWG depending on the contact; FRC main power uses 6 AWG contacts.',
   bbox: [-60, -32, 120, 64],
   ports: [
     P('A+', 'Side A +', 'pwr', -56, -14, 'l', { from: [-40, -14] }),
@@ -687,7 +688,7 @@ function wagoDef(type, name, count) {
     type,
     name,
     cat: 'connectors',
-    desc: `WAGO 221 lever nut: joins ${count} wires into one. Fits 12–24 AWG. Handy for splitting one low-current PDH channel to several small devices.`,
+    desc: `WAGO 221 lever nut: joins ${count} wires into one. Fits 12–24 AWG. Handy for splitting one low-current channel to several small devices.`,
     bbox: [-half, -24, half * 2, 64],
     ports,
     links: ports.slice(1).map((p) => ['p1', p.id]),

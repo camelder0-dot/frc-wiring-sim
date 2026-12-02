@@ -6,6 +6,10 @@ on to see each device's status lights the way they'd look on the real robot.
 
 **Use it online:** https://camelder0-dot.github.io/frc-wiring-sim/
 
+> **Heads up:** this was built quickly with an AI coding assistant and hasn't been
+> tested much. Specs may be wrong. Don't treat it as the source of truth for
+> inspection; check the game manual and manufacturer docs. Corrections welcome.
+
 ## What's in it
 
 - **Control:** SystemCore, VH-109 radio
@@ -20,16 +24,19 @@ on to see each device's status lights the way they'd look on the real robot.
 - Power, CAN, Ethernet and USB wires that only connect to the right kind of port
 - Wire gauge and color for power wires; pick your own CAN-H / CAN-L colors
 - Labeled boxes to group parts ("Swerve drive", "Intake")
-- Rotate parts, boxes and groups with the on-canvas ↻ ↺ buttons or the R key
+- Rotate (R) and flip (M) parts, boxes and groups so wires don't cross
 - Wiring check: breakers and channels, wire sizes, polarity, shorts, CAN chains
-  and termination, duplicate CAN IDs, radio and camera connections
+  and termination, duplicate CAN IDs, radio and camera connections. Each problem
+  says how to fix it and why
+- A built-in wiring guide for new team members
 - Status lights that follow each manufacturer's real light codes (hover a light to read it)
 - Several diagrams saved in your browser (**My diagrams**), plus save/open files,
   share links, and PNG export
 
-The wiring rules follow the FRC wiring guides as of the 2026 season. Always check
-the current game manual before inspection. SystemCore is still preview hardware,
-so its connector positions are approximate.
+Wire sizes and breaker rules follow the 2026 game manual. SystemCore is the 2027
+control system (2026 robots still use the roboRIO, which isn't in here yet), and
+it's still preview hardware, so its connector positions are approximate. Always
+check the current game manual before inspection.
 
 ## Run it yourself
 

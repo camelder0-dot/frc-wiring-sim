@@ -402,6 +402,7 @@ export function runCheck(state) {
     // Duplicate CAN IDs among devices of the same family.
     const byFamily = new Map();
     for (const d of b.devices) {
+      if (d.props.canId == null || d.props.canId === '') continue;
       const k = `${D(d).can.family}#${d.props.canId}`;
       if (!byFamily.has(k)) byFamily.set(k, []);
       byFamily.get(k).push(d);
