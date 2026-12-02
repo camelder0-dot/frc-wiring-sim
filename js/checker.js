@@ -22,7 +22,13 @@ class UnionFind {
   union(a, b) { const ra = this.find(a); const rb = this.find(b); if (ra !== rb) this.parent.set(ra, rb); }
 }
 
-const WHY_GAUGE = 'A breaker protects the wire behind it. If the wire is too thin for the breaker, it can overheat and melt before the breaker trips. Lower AWG numbers are thicker wire: 12 AWG for 40A, 14 for 30A, 18 for 20A, 22 for 5A.';
+// The core idea behind every breaker/wire-size message. Written for students who
+// may think a bigger breaker "sends more power": it doesn't.
+const WHY_GAUGE = 'A device only pulls the current (amps) it needs: a radio or Limelight uses an amp or two whether its breaker is 10A or 40A. A breaker doesn’t push current into anything. It does nothing until something goes wrong, like a pinched wire letting + touch − or a part failing inside. Then the current shoots up, and the breaker cuts power once it stays above its rating. Until it trips, all of that current runs through the wire, so the wire must survive the breaker’s full rating without overheating. That’s why wire size is matched to the breaker, not to what the device normally uses. Thicker wire carries more, and in AWG a smaller number is thicker: 12 AWG for 40A, 14 for 30A, 18 for 20A, 22 for 5A.';
+
+// Why a small device ends up on a small breaker: the wire rule above, plus the
+// device's own limits.
+const whyDeviceBreaker = (acc, best, amps) => `${WHY_GAUGE} This device’s terminals only clamp ${acc.min}–${acc.max} AWG wire, and ${acc.min} AWG is only safe behind ${best}A or less, so a ${amps}A breaker can’t work here. The device itself is a second reason: many devices list a maximum breaker or fuse in their manual (the game manual puts the controller and radio on 10A), because a smaller breaker cuts power sooner if the device fails inside, which limits the damage.`;
 
 // Largest breaker a wire of this gauge can sit behind (inverse of requiredGauge).
 export function maxAmpsFor(gauge) {
@@ -61,8 +67,8 @@ const EXPLAIN = [
   [/Give the controller and radio their own/, 'Give the controller and the radio their own channels.', 'If another device on the same channel faults, the controller or radio would lose power with it.'],
   [/switchable channel/, 'Move it to an always-on low-current channel (20–22 on a REV PDH).', 'The switchable channel can be turned off by robot code, so the controller or radio could lose power.'],
   [/is on low-current/, 'Move the motor to a high-current channel with a 40A breaker.', 'Low-current channels are fused at 15A, far below what a motor can pull.'],
-  [/is on high-current/, 'Move it to a low-current channel with a 10A fuse.', 'A small fuse protects the thin wire to the controller or radio. A 40A breaker would let that wire overheat first.'],
-  [/is the usual choice/, 'Change that channel’s breaker to 10A (click the power distribution board, then Breakers & fuses).', 'The controller and the radio draw only a few amps. A 10A breaker protects their thin 18 AWG wire.'],
+  [/is on high-current/, 'Move it to a low-current channel with a 10A fuse.', 'The controller and radio only take thin 18 AWG wire, and the game manual puts them on 10A. If that thin wire shorted on a 40A breaker, up to 40A could flow through it before the breaker tripped, and the wire would overheat first. A bigger breaker never gives a device more power; it only lets more current through when something goes wrong.'],
+  [/is the usual choice/, 'Change that channel’s breaker to 10A (click the power distribution board, then Breakers & fuses).', 'The controller and the radio draw only a few amps in normal use, and the game manual puts each on its own 10A breaker or fuse. The breaker is sized for a fault, not for normal use: if something shorts, 10A is low enough that their thin 18 AWG wire stays safe and the device loses power quickly.'],
   [/isn’t wired to CAN|doesn’t reach the robot controller/, 'Run a CAN wire from a CAN port on the controller, through each device one after another, to the last device.', 'CAN is a single chain. Every device has to be on a chain that starts at the controller, or the controller can’t talk to it.'],
   [/wired into one chain/, 'Give each of the controller’s CAN ports its own chain.', 'Each CAN port is a separate bus with its own termination.'],
   [/only terminated at the controller/, 'Add a CAN Terminator on the last device’s free CAN wire (or turn on a REV PDH’s termination if it is last).', 'A CAN bus needs a 120Ω resistor at each end. The controller is one end; without the other, signals bounce back and devices drop out.'],
@@ -309,7 +315,7 @@ export function runCheck(state) {
         const suggest = ['core', 'radio'].includes(role) || small.p.type === 'limelight' ? 10 : best;
         add('error', `${N(small.p)} is on ${chName(chan)}, which has a ${maxAmps}A breaker. A ${maxAmps}A circuit needs ${req} AWG wire, but its power terminal only fits ${small.acc.min}–${small.acc.max} AWG, so no wire size works.`,
           [small.p.id, chan.pdh.id], state.wires.filter((x) => x.kind === 'pwr' && (x.a.part === small.p.id || x.b.part === small.p.id)).map((x) => x.id),
-          { fix: `Change the breaker in ${chName(chan)} to ${suggest}A (click the ${D(chan.pdh).short}, then Breakers & fuses). Then use ${Math.max(small.acc.min, requiredGauge(suggest))} AWG wire.`, why: `Small devices have small terminals that only take thin wire, and thin wire is only safe on a small breaker (${small.acc.min} AWG is good up to ${best}A). ${WHY_GAUGE}` });
+          { fix: `Change the breaker in ${chName(chan)} to ${suggest}A (click the ${D(chan.pdh).short}, then Breakers & fuses). Then use ${Math.max(small.acc.min, requiredGauge(suggest))} AWG wire.`, why: whyDeviceBreaker(small.acc, best, maxAmps) });
       }
       continue;
     }

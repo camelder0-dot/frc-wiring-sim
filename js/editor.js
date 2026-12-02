@@ -114,12 +114,18 @@ function renderOverlay() {
     if (from) {
       const a = portPos(from, draft.from.port);
       let b = { x: draft.x, y: draft.y, dx: 0, dy: 0 };
+      let pwrColor = draft.replacing ? draft.color : 'None'; // new wires stay uncolored until both ends land
       if (draft.hover && draft.hover.ok) {
         const hp = partById(draft.hover.part);
         if (hp) b = portPos(hp, draft.hover.port);
+        if (!draft.replacing && draft.kind === 'pwr') {
+          const pa = portDef(draft.from.part, draft.from.port);
+          const pb = portDef(draft.hover.part, draft.hover.port);
+          pwrColor = colorForPol(pa.pol || pb.pol || netPol([draft.from, draft.hover]));
+        }
       }
       const cc = store.state.canColors || {};
-      const color = draft.kind === 'pwr' ? (draft.color || 'Red')
+      const color = draft.kind === 'pwr' ? pwrColor
         : draft.kind === 'can' ? (draft.replacing ? [draft.replacing.canH, draft.replacing.canL] : [cc.h, cc.l]) : null;
       const removing = draft.replacing && !(draft.hover && draft.hover.ok) && Math.hypot(draft.x - a.x, draft.y - a.y) > 0;
       s += `<g class="draft${removing ? ' removing' : ''}">${wireStrokeSVG(draft.kind, wirePath(a, b), color, draft.gauge || 12)}</g>`;
@@ -396,6 +402,48 @@ export function selectAll() {
 
 // ---------------------------------------------------------------- wires
 
+// A power wire only gets a color once we know which side it is on. Wires between
+// two connectors (Powerpole, WAGO, SB50) have no + or − of their own, so they stay
+// uncolored ('None') until something with a + or − is wired into the same run.
+const colorForPol = (pol) => (pol === '-' ? 'Black' : pol === '+' ? 'Red' : 'None');
+
+// Walk the power wires and connector insides from these ends and return '+' or
+// '−' if every polarized terminal found agrees, otherwise null.
+function netPol(ends) {
+  const key = (e) => `${e.part}|${e.port}`;
+  const seen = new Set();
+  const queue = ends.map((e) => ({ ...e }));
+  const pols = new Set();
+  while (queue.length) {
+    const e = queue.pop();
+    if (seen.has(key(e))) continue;
+    seen.add(key(e));
+    const p = partById(e.part);
+    if (!p) continue;
+    const d = PARTS[p.type];
+    const pt = d.portMap[e.port];
+    if (!pt || pt.kind !== 'pwr') continue;
+    if (pt.pol) { pols.add(pt.pol); continue; } // a device terminal ends the walk
+    for (const [x, y] of d.links || []) {
+      if (x === e.port) queue.push({ part: e.part, port: y });
+      if (y === e.port) queue.push({ part: e.part, port: x });
+    }
+    for (const w of store.state.wires) {
+      if (w.kind !== 'pwr') continue;
+      if (key(w.a) === key(e)) queue.push(w.b);
+      if (key(w.b) === key(e)) queue.push(w.a);
+    }
+  }
+  return pols.size === 1 ? [...pols][0] : null;
+}
+
+// Give uncolored wires a color once their run reaches a + or − terminal.
+function colorUnsetWires() {
+  for (const w of store.state.wires) {
+    if (w.kind === 'pwr' && w.color === 'None') w.color = colorForPol(netPol([w.a, w.b]));
+  }
+}
+
 function makeWire(a, b, pa, pb) {
   const w = { id: newId('w'), kind: pa.kind, a: { ...a }, b: { ...b } };
   if (pa.kind === 'pwr') {
@@ -405,7 +453,7 @@ function makeWire(a, b, pa, pb) {
     const leads = [pa.lead, pb.lead].filter(Boolean);
     const ok = leads.filter(fits);
     w.gauge = ok.length ? Math.max(...ok) : leads.length ? Math.min(...leads) : 18;
-    w.color = (pa.pol || pb.pol) === '-' ? 'Black' : 'Red';
+    w.color = colorForPol(pa.pol || pb.pol || netPol([a, b]));
   } else if (pa.kind === 'can') {
     // New CAN wires use the colors picked most recently.
     const cc = store.state.canColors || {};
@@ -432,7 +480,7 @@ function startWire(partId, portId, pt, e) {
     if (hooks.hint) hooks.hint('Drop on another port to move this wire, or let go on empty space to remove it.');
   } else {
     draft = { from: { part: partId, port: portId }, kind: port.kind, x: pt.x, y: pt.y, click: false, start: [e.clientX, e.clientY] };
-    if (port.kind === 'pwr') { draft.color = port.pol === '-' ? 'Black' : 'Red'; draft.gauge = port.lead || 18; }
+    if (port.kind === 'pwr') draft.gauge = port.lead || 18;
   }
   interaction = { type: 'wire' };
   requestRender();
@@ -473,6 +521,7 @@ function finishWire(partId, portId) {
     ? { ...draft.replacing, a: { ...draft.from }, b: { part: partId, port: portId } }
     : makeWire(draft.from, { part: partId, port: portId }, fromPort, toPort);
   store.state.wires.push(w);
+  colorUnsetWires();
   draft = null;
   select('wires', w.id);
   changed();

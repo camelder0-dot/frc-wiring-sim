@@ -193,6 +193,9 @@ kbd { font: 600 11px ui-monospace, Menlo, Consolas, monospace; background: #f1f3
 .g-table { border-collapse: collapse; width: 100%; margin: 6px 0 8px; font-size: 13px; }
 .g-table th, .g-table td { border: 1px solid #dee2e6; padding: 5px 8px; text-align: left; }
 .g-table th { background: #f8f9fa; }
+.g-defs { margin: 4px 0 10px; }
+.g-defs dt { font-weight: 700; margin-top: 6px; }
+.g-defs dd { margin: 2px 0 0 14px; }
 @media (max-width: 640px) { .g-body { flex-direction: column; } .g-nav { flex-direction: row; flex-wrap: wrap; border-right: 0; border-bottom: 1px solid #e9ecef; min-width: 0; } }
 .issue-fix { margin-top: 4px; color: #1c4e80; }
 .issue-fix b { font-weight: 600; }

@@ -276,6 +276,8 @@ function wirePanel(w, names) {
         type: 'button', class: `swatch${w.color === name ? ' on' : ''}`, title: name, style: `background:${c}`,
         onclick: () => { checkpoint(); w.color = name; changed(); },
       })))));
+    if (w.color === 'None') kids.push(h('p', { class: 'muted' }, 'No color yet: this wire only touches connectors, so it isn’t + or − on its own. It turns red (+) or black (−) once its run is wired to a device or the power distribution board.'));
+    else kids.push(h('p', { class: 'muted' }, 'The color comes from the terminal, not the other way around: red means it is on the + side, black on the − side. Plug by the terminal’s + or − marking, never by wire color alone.'));
   } else if (w.kind === 'can') {
     const cur = { h: w.canH || 'Yellow', l: w.canL || 'Green' };
     const setCan = (key, name) => {

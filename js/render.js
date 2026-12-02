@@ -170,8 +170,13 @@ export function wireStrokeSVG(kind, d, color, gauge) {
     return `<path class="w-main" d="${d}" stroke="${MOT}" stroke-width="8"/>`
       + `<path d="${d}" stroke="#adb5bd" stroke-width="2" stroke-dasharray="3 6"/>`;
   }
-  const c = WIRE_COLORS[color] || WIRE_COLORS.Red;
   const w = gaugeWidth(gauge || 18);
+  // Not yet known to be + or −: a pale dashed wire, so nobody matches a terminal to a guessed color.
+  if (color === 'None') {
+    return `<path d="${d}" stroke="#868e96" stroke-width="${w + 2}"/>`
+      + `<path class="w-main" d="${d}" stroke="#e9ecef" stroke-width="${w}" stroke-dasharray="6 5"/>`;
+  }
+  const c = WIRE_COLORS[color] || WIRE_COLORS.Red;
   const edge = color === 'White' || color === 'Yellow' ? `<path d="${d}" stroke="#495057" stroke-width="${w + 2}"/>` : '';
   return `${edge}<path class="w-main" d="${d}" stroke="${c}" stroke-width="${w}"/>`;
 }
