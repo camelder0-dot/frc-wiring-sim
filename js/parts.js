@@ -148,6 +148,7 @@ def({
   type: 'systemcore',
   name: 'SystemCore',
   cat: 'control',
+  controller: true,
   dark: true,
   desc: 'The FRC robot controller that replaces the roboRIO starting in 2027 (2026 robots still use the roboRIO). Power and 5 CAN FD buses use 2-pin Weidmüller plugs (18 AWG power, 22 AWG CAN); every CAN bus is terminated inside the controller. Also 4 USB-A, 1 Ethernet, an OLED screen and POWER / MODE / STATUS lights. Power it from a 10A channel. Connector edges are approximate until final hardware ships.',
   docs: 'https://downloads.limelightvision.io/documents/systemcore_specifications_june15_2025_alpha.pdf',
@@ -180,6 +181,37 @@ def({
   },
 });
 
+// roboRIO 2.0 (NI): the controller FRC robots use through the 2026 season.
+// 12V in on a 2-pin Weidmüller plug, one CAN bus (terminated inside the roboRIO),
+// one Ethernet port, two USB-A host ports. Lights: POWER, STATUS, RADIO, COMM,
+// MODE, RSL. Which edge each connector sits on is simplified.
+def({
+  type: 'roborio',
+  name: 'roboRIO 2.0',
+  cat: 'control',
+  controller: true,
+  desc: 'The FRC robot controller used through the 2026 season. 12V into its Weidmüller power plug from its own 10A breaker or fuse (18 AWG). One CAN bus, terminated inside the roboRIO, so it is one end of the chain. Ethernet goes to the radio’s RIO port. Two USB-A ports for cameras. Lights: POWER, STATUS, RADIO, COMM, MODE and RSL.',
+  docs: 'https://docs.wpilib.org/en/stable/docs/controls-overviews/control-system-hardware.html',
+  bbox: [-160, -92, 320, 184],
+  ports: [
+    P('v+', 'Power + (Weidmüller)', 'pwr', -154, -40, 'l', { pol: '+', from: [-128, -40], accept: { min: 16, max: 22 }, lead: 18, tag: 'V+' }),
+    P('v-', 'Power − (Weidmüller)', 'pwr', -154, -18, 'l', { pol: '-', from: [-128, -18], accept: { min: 16, max: 22 }, lead: 18, tag: 'GND' }),
+    P('can0', 'CAN bus', 'can', -154, 24, 'l', { from: [-128, 24], tag: 'CAN', bus: 0 }),
+    P('eth1', 'Ethernet', 'eth', 154, -40, 'r', { from: [128, -40], tag: 'ETH' }),
+    P('usb1', 'USB-A 1', 'usb', 154, -6, 'r', { from: [128, -6], tag: 'USB1' }),
+    P('usb2', 'USB-A 2', 'usb', 154, 20, 'r', { from: [128, 20], tag: 'USB2' }),
+  ],
+  power: { plus: 'v+', minus: 'v-', role: 'core' },
+  canBus: ['can0'],
+  leds: [[-60, 58, 4.5], [-30, 58, 4.5], [0, 58, 4.5], [30, 58, 4.5], [60, 58, 4.5], [90, 58, 4.5]],
+  draw: () => `<rect x="-128" y="-80" width="256" height="160" rx="12" fill="#c4c9cf" stroke="#6b737c" stroke-width="2"/>
+<rect x="-92" y="-70" width="184" height="104" rx="8" fill="#2a2e33"/>
+<text x="0" y="-36" class="pt light" font-size="22" font-weight="800">roboRIO 2.0</text>
+<text x="0" y="-12" class="pt dim" font-size="9" letter-spacing="1">NI · ROBOT CONTROLLER</text>
+<text x="0" y="14" class="pt dim" font-size="6.5">DIO · PWM · ANALOG · I2C · SPI</text>
+${['POWER', 'STATUS', 'RADIO', 'COMM', 'MODE', 'RSL'].map((t, i) => `<text x="${-60 + i * 30}" y="70" class="pt muted" font-size="6.5">${t}</text>`).join('')}`,
+});
+
 // VH-109: white enclosure, Weidmüller 12V input plus four RJ45 ports (DS gigabit,
 // RIO with PoE input, AUX1/AUX2 with switchable PoE passthrough). Lights: PWR,
 // SYS, 2.4G, 6G, RIO.
@@ -188,7 +220,7 @@ def({
   name: 'VH-109 Radio',
   cat: 'control',
   dark: true,
-  desc: 'The FRC robot radio from Vivid-Hosting. 12V into its Weidmüller plug from a 10A channel. Plug SystemCore into the RIO port; AUX1/AUX2 can feed a Limelight; DS is for tethering a laptop. Lights: PWR, SYS (blinks once a second when it can’t reach the field, solid on the field), 2.4G, 6G and RIO link.',
+  desc: 'The FRC robot radio from Vivid-Hosting. 12V into its Weidmüller plug from a 10A channel. Plug the robot controller (roboRIO or SystemCore) into the RIO port; AUX1/AUX2 can feed a Limelight; DS is for tethering a laptop. Lights: PWR, SYS (blinks once a second when it can’t reach the field, solid on the field), 2.4G, 6G and RIO link.',
   docs: 'https://frc-radio.vivid-hosting.net/overview/led-status-indications',
   bbox: [-122, -66, 244, 148],
   ports: [

@@ -58,20 +58,20 @@ const EXPLAIN = [
   [/has no breaker or fuse/, 'Click the power distribution board and pick a breaker for that channel under Breakers & fuses.', 'With no breaker or fuse in the slot, that channel has no power.'],
   [/channels must never be joined/, 'Delete the wire joining the two channels.', 'Each channel has its own breaker. Joining channels defeats that protection.'],
   [/Each motor controller needs its own/, 'Give each motor its own channel and breaker.', 'Motors can draw up to 40A each. Sharing a channel would overload the breaker, and FRC rules require one per motor controller.'],
-  [/Give the controller and radio their own/, 'Give SystemCore and the radio their own channels.', 'If another device on the same channel faults, the controller or radio would lose power with it.'],
+  [/Give the controller and radio their own/, 'Give the controller and the radio their own channels.', 'If another device on the same channel faults, the controller or radio would lose power with it.'],
   [/switchable channel/, 'Move it to an always-on low-current channel (20–22 on a REV PDH).', 'The switchable channel can be turned off by robot code, so the controller or radio could lose power.'],
   [/is on low-current/, 'Move the motor to a high-current channel with a 40A breaker.', 'Low-current channels are fused at 15A, far below what a motor can pull.'],
   [/is on high-current/, 'Move it to a low-current channel with a 10A fuse.', 'A small fuse protects the thin wire to the controller or radio. A 40A breaker would let that wire overheat first.'],
-  [/is the usual choice/, 'Change that channel’s breaker to 10A (click the power distribution board, then Breakers & fuses).', 'SystemCore and the radio draw only a few amps. A 10A breaker protects their thin 18 AWG wire.'],
-  [/isn’t wired to CAN|doesn’t reach SystemCore/, 'Run a CAN wire from a SystemCore CAN port, through each device one after another, to the last device.', 'CAN is a single chain. Every device has to be on a chain that starts at the controller, or the controller can’t talk to it.'],
-  [/wired into one chain/, 'Give each SystemCore CAN port its own chain.', 'Each CAN port is a separate bus with its own termination.'],
-  [/only terminated at SystemCore/, 'Add a CAN Terminator on the last device’s free CAN wire (or turn on a REV PDH’s termination if it is last).', 'A CAN bus needs a 120Ω resistor at each end. SystemCore is one end; without the other, signals bounce back and devices drop out.'],
-  [/terminators|in the middle of the chain/, 'Keep exactly two: SystemCore and the device at the far end. Turn off or remove the others.', 'Extra terminators overload the bus and cause errors.'],
+  [/is the usual choice/, 'Change that channel’s breaker to 10A (click the power distribution board, then Breakers & fuses).', 'The controller and the radio draw only a few amps. A 10A breaker protects their thin 18 AWG wire.'],
+  [/isn’t wired to CAN|doesn’t reach the robot controller/, 'Run a CAN wire from a CAN port on the controller, through each device one after another, to the last device.', 'CAN is a single chain. Every device has to be on a chain that starts at the controller, or the controller can’t talk to it.'],
+  [/wired into one chain/, 'Give each of the controller’s CAN ports its own chain.', 'Each CAN port is a separate bus with its own termination.'],
+  [/only terminated at the controller/, 'Add a CAN Terminator on the last device’s free CAN wire (or turn on a REV PDH’s termination if it is last).', 'A CAN bus needs a 120Ω resistor at each end. The controller is one end; without the other, signals bounce back and devices drop out.'],
+  [/terminators|in the middle of the chain/, 'Keep exactly two: the controller and the device at the far end. Turn off or remove the others.', 'Extra terminators overload the bus and cause errors.'],
   [/use CAN ID/, 'Click one of the devices and change its CAN ID.', 'The controller finds devices by type and ID. Two of the same type with the same ID clash, and neither works right.'],
-  [/with Ethernet|RIO port|isn’t connected to a radio/, 'Run an Ethernet cable from the radio’s RIO port to SystemCore’s ETH port.', 'The radio is how the driver station reaches the robot, and the RIO port is the one meant for the controller.'],
+  [/with Ethernet|RIO port|isn’t connected to a radio/, 'Run an Ethernet cable from the radio’s RIO port to the controller’s Ethernet port.', 'The radio is how the driver station reaches the robot, and the RIO port is the one meant for the controller.'],
   [/DS port/, 'Move the cable to AUX1 or AUX2.', 'The DS port is for plugging in a laptop to tether. Robot devices go on AUX ports.'],
-  [/Ethernet/, 'Run an Ethernet cable from the Limelight to a radio AUX port or SystemCore.', 'The Limelight sends its targeting data over the network.'],
-  [/USB/, 'Plug the camera into one of SystemCore’s USB ports.', 'USB cameras get their power and send video over the USB cable.'],
+  [/Ethernet/, 'Run an Ethernet cable from the Limelight to a radio AUX port or the controller.', 'The Limelight sends its targeting data over the network.'],
+  [/USB/, 'Plug the camera into a USB port on the controller.', 'USB cameras get their power and send video over the USB cable.'],
   [/into a motor controller/, 'Plug the motor into a SPARK MAX or SPARK Flex.', 'NEO and Vortex motors have no controller inside; they need a separate one.'],
   [/no motor plugged in/, 'Connect a NEO or Vortex to the controller’s motor port.', 'A motor controller on its own doesn’t move anything.'],
   [/more than one battery/, 'Remove the extra battery.', 'FRC robots run on exactly one battery.'],
@@ -107,7 +107,7 @@ export function runCheck(state) {
 
   const powered = new Map();   // part id -> true when it really has power
   const canOk = new Map();     // part id -> true when on a good CAN bus
-  const canCore = new Map();   // part id -> SystemCore id its CAN bus leads to
+  const canCore = new Map();   // part id -> controller id its CAN bus leads to
   const canIdClash = new Set();
 
   // ============================================================ power nets
@@ -354,7 +354,9 @@ export function runCheck(state) {
 
   const buses = new Map(); // net -> { roots: [{core, port}], devices: [], terms: n, termParts: [] }
   const bus = (n) => { if (!buses.has(n)) buses.set(n, { roots: [], devices: [], terms: 0, termParts: [] }); return buses.get(n); };
-  for (const core of ofType('systemcore')) {
+  const controllers = parts.filter((p) => D(p).controller);
+  const isCtl = (p) => !!(p && D(p).controller);
+  for (const core of controllers) {
     for (const port of D(core).canBus) {
       if (!isWired(core.id, port)) continue;
       const b = bus(cnet(core.id, port));
@@ -389,15 +391,15 @@ export function runCheck(state) {
   for (const b of buses.values()) {
     const label = b.roots.length ? `CAN bus ${b.roots.map((r) => D(r.core).portMap[r.port].tag).join('/')}` : 'This CAN chain';
     if (!b.roots.length) {
-      if (b.devices.length) add('error', `${b.devices.map(N).join(', ')}: this CAN chain doesn’t reach SystemCore.`, b.devices.map((d) => d.id));
+      if (b.devices.length) add('error', `${b.devices.map(N).join(', ')}: this CAN chain doesn’t reach the robot controller.`, b.devices.map((d) => d.id));
       continue;
     }
     if (b.roots.length > 1) {
-      add('error', `${b.roots.map((r) => D(r.core).portMap[r.port].tag).join(' and ')} on SystemCore are wired into one chain. Each CAN bus is a separate chain.`, b.roots.map((r) => r.core.id));
+      add('error', `${b.roots.map((r) => D(r.core).portMap[r.port].tag).join(' and ')} on ${N(b.roots[0].core)} are wired into one chain. Each CAN bus is a separate chain.`, b.roots.map((r) => r.core.id));
     }
     if (b.devices.length) {
-      if (b.terms < 2) add('warn', `${label} is only terminated at SystemCore. Put a 120Ω terminator at the far end: add a CAN Terminator, or turn on a REV PDH’s termination switch if the PDH is last. (The CTRE PDP 2.0 has no CAN, so it can’t terminate the bus.)`, b.devices.map((d) => d.id));
-      else if (b.terms > 2) add('warn', `${label} has ${b.terms} terminators. It should have exactly 2, one at each end (SystemCore counts as one).`, b.termParts.map((p) => p.id));
+      if (b.terms < 2) add('warn', `${label} is only terminated at the controller. Put a 120Ω terminator at the far end: add a CAN Terminator, or turn on a REV PDH’s termination switch if the PDH is last. (The CTRE PDP 2.0 has no CAN, so it can’t terminate the bus.)`, b.devices.map((d) => d.id));
+      else if (b.terms > 2) add('warn', `${label} has ${b.terms} terminators. It should have exactly 2, one at each end (the controller counts as one).`, b.termParts.map((p) => p.id));
     }
     // Duplicate CAN IDs among devices of the same family.
     const byFamily = new Map();
@@ -424,35 +426,35 @@ export function runCheck(state) {
   const coreRadio = new Set();
   for (const r of ofType('radio')) {
     const peers = ethPeers(r.id);
-    const toCore = peers.filter((x) => byId.get(x.other.part).type === 'systemcore');
-    if (!toCore.length) add('error', `${N(r)} isn’t connected to SystemCore with Ethernet. Plug the radio’s RIO port into the controller.`, [r.id]);
+    const toCore = peers.filter((x) => isCtl(byId.get(x.other.part)));
+    if (!toCore.length) add('error', `${N(r)} isn’t connected to the robot controller with Ethernet. Plug the radio’s RIO port into the controller.`, [r.id]);
     else {
       toCore.forEach((x) => coreRadio.add(x.other.part));
-      if (!toCore.some((x) => x.mine === 'rio')) add('warn', `${N(r)}: plug SystemCore into the radio’s RIO port.`, [r.id]);
+      if (!toCore.some((x) => x.mine === 'rio')) add('warn', `${N(r)}: plug the controller into the radio’s RIO port.`, [r.id]);
     }
     if (peers.some((x) => x.mine === 'ds')) add('warn', `${N(r)}: the DS port is for tethering a laptop. Use an AUX port for devices on the robot.`, [r.id]);
   }
-  for (const c of ofType('systemcore')) {
+  for (const c of controllers) {
     if (ofType('radio').length && !coreRadio.has(c.id)) add('warn', `${N(c)} isn’t connected to a radio, so it can’t talk to the driver station.`, [c.id]);
   }
   for (const l of ofType('limelight')) {
     const peers = ethPeers(l.id);
-    if (!peers.length) add('error', `${N(l)} has no Ethernet connection. Plug it into a radio AUX port or SystemCore.`, [l.id]);
-    else if (!peers.some((x) => ['radio', 'systemcore'].includes(byId.get(x.other.part).type))) add('error', `${N(l)}: its Ethernet should go to a radio AUX port or SystemCore.`, [l.id]);
+    if (!peers.length) add('error', `${N(l)} has no Ethernet connection. Plug it into a radio AUX port or the controller.`, [l.id]);
+    else if (!peers.some((x) => byId.get(x.other.part).type === 'radio' || isCtl(byId.get(x.other.part)))) add('error', `${N(l)}: its Ethernet should go to a radio AUX port or the controller.`, [l.id]);
   }
   for (const cam of parts.filter((p) => D(p).usbDevice)) {
     const o = otherEnd(cam.id, 'usb');
     const host = o && byId.get(o.part);
     if (!host) add('error', `${N(cam)} isn’t plugged into a USB port.`, [cam.id]);
-    else if (host.type !== 'systemcore') add('error', `${N(cam)} must plug into a USB port on SystemCore (or a coprocessor).`, [cam.id]);
+    else if (!isCtl(host)) add('error', `${N(cam)} must plug into a USB port on the robot controller (or a coprocessor).`, [cam.id]);
     else powered.set(cam.id, !!powered.get(host.id));
   }
 
   // ============================================================ whole robot
   const missing = [
     ['battery', 'a battery'], ['breaker', 'a 120A main breaker'], ['pd', 'a power distribution board (CTRE PDP 2.0 or REV PDH)'],
-    ['systemcore', 'a SystemCore controller'], ['radio', 'a radio'],
-  ].filter(([t]) => !(t === 'pd' ? pdList.length : ofType(t).length)).map(([, label]) => label);
+    ['ctl', 'a robot controller (roboRIO 2.0 or SystemCore)'], ['radio', 'a radio'],
+  ].filter(([t]) => !(t === 'pd' ? pdList.length : t === 'ctl' ? controllers.length : ofType(t).length)).map(([, label]) => label);
   if (missing.length && parts.length) add('info', `To run, the robot still needs ${missing.join(', ')}.`);
 
   // ============================================================ status & LEDs
@@ -470,7 +472,7 @@ export function runCheck(state) {
   // disabled, not connected to the field. Hover a light to see what it means.
   const leds = new Map();
   const off = (title) => ({ c: 'off', title });
-  // CAN traffic only exists if the SystemCore at the end of the bus has power.
+  // CAN traffic only exists if the controller at the end of the bus has power.
   const canLive = (id) => !!canOk.get(id) && !!powered.get(canCore.get(id));
   for (const p of parts) {
     const on = !!powered.get(p.id);
@@ -502,7 +504,7 @@ export function runCheck(state) {
         break;
       case 'pdh': {
         const main = !on ? off('Off: no power')
-          : canLive(p.id) ? { c: 'green', title: 'Solid green: talking to SystemCore over CAN' }
+          : canLive(p.id) ? { c: 'green', title: 'Solid green: talking to the controller over CAN' }
             : { c: 'blue', title: 'Solid blue: powered, no CAN communication' };
         const br = p.props.breakers || [];
         const chans = Array.from({ length: d.pd.channels }, (_, n) => (on && !br[n]
@@ -523,15 +525,27 @@ export function runCheck(state) {
         leds.set(p.id, arr);
         break;
       }
+      case 'roborio': {
+        if (!on) { leds.set(p.id, d.leds.map(() => off('Off: no power'))); break; }
+        leds.set(p.id, [
+          { c: 'green', title: 'POWER solid green: powered, voltage good' },
+          off('STATUS off: running normally'),
+          off('RADIO: not used on the roboRIO 2.0'),
+          off('COMM off: no driver station connected (normal on the cart)'),
+          off('MODE off: robot disabled'),
+          { c: 'orange', title: 'RSL solid: robot disabled' },
+        ]);
+        break;
+      }
       case 'radio': {
         if (!on) { leds.set(p.id, d.leds.map(() => off('Off: no power'))); break; }
-        const linked = ethPeers(p.id).some((x) => x.mine === 'rio' && byId.get(x.other.part).type === 'systemcore' && powered.get(x.other.part));
+        const linked = ethPeers(p.id).some((x) => x.mine === 'rio' && isCtl(byId.get(x.other.part)) && powered.get(x.other.part));
         leds.set(p.id, [
           { c: 'green', title: 'PWR green: powered' },
           { c: 'green', blink: true, title: 'SYS blinking once a second: running, but can’t reach the field (normal in the pits)' },
           { c: 'green', title: '2.4G green: Wi-Fi available' },
           off('6G off: no driver station connected'),
-          linked ? { c: 'green', title: 'RIO green: link to SystemCore' } : off('RIO off: nothing linked on the RIO port'),
+          linked ? { c: 'green', title: 'RIO green: link to the robot controller' } : off('RIO off: nothing linked on the RIO port'),
         ]);
         break;
       }

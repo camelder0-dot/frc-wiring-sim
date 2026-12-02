@@ -400,7 +400,7 @@ function makeWire(a, b, pa, pb) {
   const w = { id: newId('w'), kind: pa.kind, a: { ...a }, b: { ...b } };
   if (pa.kind === 'pwr') {
     // Start with a size both terminals take, preferring the device's own lead
-    // (18 AWG for SystemCore, 12 for a Kraken) over the board's maximum.
+    // (18 AWG for a controller, 12 for a Kraken) over the board's maximum.
     const fits = (g) => [pa, pb].every((p) => !p.accept || (g >= p.accept.min && g <= p.accept.max));
     const leads = [pa.lead, pb.lead].filter(Boolean);
     const ok = leads.filter(fits);

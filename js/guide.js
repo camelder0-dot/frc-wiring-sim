@@ -25,7 +25,7 @@ const SECTIONS = [
           h('tr', {}, h('td', {}, '120A main'), h('td', {}, '6 AWG'), h('td', {}, 'Battery to power distribution')),
           h('tr', {}, h('td', {}, '40A'), h('td', {}, '12 AWG or thicker'), h('td', {}, 'Krakens, Falcons, SPARKs (each motor gets its own)')),
           h('tr', {}, h('td', {}, '30A'), h('td', {}, '14 AWG or thicker'), h('td', {}, 'Smaller mechanisms')),
-          h('tr', {}, h('td', {}, '6–20A (incl. 10A)'), h('td', {}, '18 AWG or thicker'), h('td', {}, 'SystemCore, radio, Limelight, small motors, LEDs')),
+          h('tr', {}, h('td', {}, '6–20A (incl. 10A)'), h('td', {}, '18 AWG or thicker'), h('td', {}, 'Controller, radio, Limelight, small motors, LEDs')),
           h('tr', {}, h('td', {}, '5A or less'), h('td', {}, '22 AWG or thicker'), h('td', {}, 'Sensors, small electronics')))),
       h('h4', {}, 'Two rules at once'),
       h('p', {}, 'A wire has to be thick enough for the breaker, ', h('b', {}, 'and'), ' fit the terminals at both ends. A Limelight only takes 18–20 AWG. On a 40A channel the breaker wants 12 AWG, which won’t fit the Limelight. No wire size fixes that: ', h('b', {}, 'change the breaker to 10A'), ' and use 18 AWG.'),
@@ -36,10 +36,10 @@ const SECTIONS = [
   {
     id: 'can', title: '3. CAN bus',
     body: () => [
-      h('p', {}, 'CAN is how SystemCore talks to motor controllers and sensors. It’s a twisted pair: ', h('b', {}, 'CAN-H'), ' (usually yellow) and ', h('b', {}, 'CAN-L'), ' (usually green).'),
+      h('p', {}, 'CAN is how the robot controller (roboRIO 2.0 or SystemCore) talks to motor controllers and sensors. It’s a twisted pair: ', h('b', {}, 'CAN-H'), ' (usually yellow) and ', h('b', {}, 'CAN-L'), ' (usually green).'),
       h('ul', {},
-        h('li', {}, h('b', {}, 'One chain, no branches.'), ' Start at a SystemCore CAN port, go into a device’s CAN wires, out the other side, into the next device, and so on.'),
-        h('li', {}, h('b', {}, 'Terminate both ends.'), ' A 120Ω resistor goes at each end. SystemCore is one end. Put a CAN terminator (or a REV PDH with termination on) at the far end. Not in the middle.'),
+        h('li', {}, h('b', {}, 'One chain, no branches.'), ' Start at a CAN port on the controller, go into a device’s CAN wires, out the other side, into the next device, and so on.'),
+        h('li', {}, h('b', {}, 'Terminate both ends.'), ' A 120Ω resistor goes at each end. The controller is one end (both the roboRIO and SystemCore terminate their end inside). Put a CAN terminator (or a REV PDH with termination on) at the far end. Not in the middle.'),
         h('li', {}, h('b', {}, 'Unique IDs.'), ' Two devices of the same type on one bus can’t share a CAN ID.'),
         h('li', {}, 'The CTRE PDP 2.0 has no CAN, so it isn’t part of the chain.')),
     ],
@@ -48,10 +48,10 @@ const SECTIONS = [
     id: 'net', title: '4. Network & USB',
     body: () => [
       h('ul', {},
-        h('li', {}, 'Radio ', h('b', {}, 'RIO'), ' port → SystemCore ', h('b', {}, 'ETH'), ' port. This is how the driver station reaches the robot.'),
+        h('li', {}, 'Radio ', h('b', {}, 'RIO'), ' port → the controller’s ', h('b', {}, 'Ethernet'), ' port. This is how the driver station reaches the robot.'),
         h('li', {}, 'Limelight and other network devices → radio ', h('b', {}, 'AUX1/AUX2'), '.'),
         h('li', {}, 'The radio ', h('b', {}, 'DS'), ' port is only for tethering a laptop.'),
-        h('li', {}, 'USB cameras (like the ThriftyCam) plug into SystemCore’s USB ports and get power from them.')),
+        h('li', {}, 'USB cameras (like the ThriftyCam) plug into the controller’s USB ports and get power from them.')),
     ],
   },
   {
@@ -66,7 +66,7 @@ const SECTIONS = [
           h('tr', {}, h('td', {}, 'CANcoder'), h('td', {}, 'Fast green'), h('td', {}, 'CAN OK')),
           h('tr', {}, h('td', {}, 'REV PDH'), h('td', {}, 'Green / blue'), h('td', {}, 'With CAN / no CAN')),
           h('tr', {}, h('td', {}, 'REV PDH channel'), h('td', {}, 'Red'), h('td', {}, 'No fuse or breaker in that slot')),
-          h('tr', {}, h('td', {}, 'VH-109 radio'), h('td', {}, 'RIO green'), h('td', {}, 'Linked to SystemCore')))),
+          h('tr', {}, h('td', {}, 'VH-109 radio'), h('td', {}, 'RIO green'), h('td', {}, 'Linked to the controller')))),
     ],
   },
   {

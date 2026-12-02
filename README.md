@@ -12,7 +12,7 @@ on to see each device's status lights the way they'd look on the real robot.
 
 ## What's in it
 
-- **Control:** SystemCore, VH-109 radio
+- **Control:** roboRIO 2.0 (2026), SystemCore (2027), VH-109 radio
 - **Power:** battery, 120A main breaker, CTRE PDP 2.0, REV PDH
 - **Motors:** Kraken X60, Kraken X44, and a one-click swerve module (X60 drive + X44 steer)
 - **Sensors & vision:** Limelight 4, ThriftyCam, CANcoder, Pigeon 2.0
@@ -33,9 +33,9 @@ on to see each device's status lights the way they'd look on the real robot.
 - Several diagrams saved in your browser (**My diagrams**), plus save/open files,
   share links, and PNG export
 
-Wire sizes and breaker rules follow the 2026 game manual. SystemCore is the 2027
-control system (2026 robots still use the roboRIO, which isn't in here yet), and
-it's still preview hardware, so its connector positions are approximate. Always
+Wire sizes and breaker rules follow the 2026 game manual. Use the roboRIO 2.0 for
+2026 robots; SystemCore is the 2027 controller and still preview hardware, so its
+connector positions are approximate. The roboRIO's connector positions are simplified. Always
 check the current game manual before inspection.
 
 ## Run it yourself
