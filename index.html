@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FRC Wiring Sim</title>
+  <meta name="description" content="Lay out and check FRC robot wiring in your browser: Krakens, SystemCore, the VH-109 radio, the CTRE PDP 2.0 and REV PDH, CAN, and more.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231c7ed6'/%3E%3Cpath d='M18 4 8 18h7l-2 10 10-14h-7z' fill='%23fff'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#1c7ed6"/><path d="M18 4 8 18h7l-2 10 10-14h-7z" fill="#fff"/></svg>
+      <span>FRC Wiring Sim</span>
+    </div>
+    <input id="robot-name" class="robot-name" type="text" placeholder="Untitled robot" maxlength="60" aria-label="Robot name">
+    <nav class="tb-group" aria-label="File">
+      <span class="dm-wrap">
+        <button id="btn-diagrams" class="tb" type="button" aria-haspopup="true" aria-expanded="false" title="Switch between your saved diagrams">My diagrams ▾</button>
+        <div id="diagrams-menu" class="dm-menu" hidden></div>
+      </span>
+      <button id="btn-new" class="tb" type="button" title="Start a new, empty diagram (the current one stays saved)">New</button>
+      <button id="btn-example" class="tb" type="button" title="Open the example robot as a new diagram">Example</button>
+      <button id="btn-open" class="tb" type="button">Open…</button>
+      <input id="file-open" type="file" accept=".json,application/json" hidden>
+      <button id="btn-save" class="tb" type="button" title="Download this robot as a file">Save file</button>
+      <button id="btn-share" class="tb" type="button" title="Copy a link that opens a copy of this robot">Share link</button>
+      <button id="btn-export" class="tb" type="button" title="Download a picture of the diagram">Export PNG</button>
+    </nav>
+    <div class="tb-group">
+      <button id="btn-undo" class="tb icon" type="button" title="Undo (Ctrl+Z)" aria-label="Undo">
+        <svg viewBox="0 0 20 20"><path d="M8 5 3 9.5 8 14M3.5 9.5H12a5 5 0 0 1 0 10h-2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" transform="translate(0 -2)"/></svg>
+      </button>
+      <button id="btn-redo" class="tb icon" type="button" title="Redo (Ctrl+Y)" aria-label="Redo">
+        <svg viewBox="0 0 20 20"><path d="M12 5l5 4.5-5 4.5M16.5 9.5H8a5 5 0 0 0 0 10h2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" transform="translate(0 -2)"/></svg>
+      </button>
+    </div>
+    <div class="spacer"></div>
+    <button id="btn-power" class="power" type="button" aria-pressed="false" title="Show status lights and problem outlines">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v7M5.5 5a6.5 6.5 0 1 0 9 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      <span id="btn-power-label">Power on</span>
+    </button>
+  </header>
+
+  <main class="layout">
+    <aside class="palette" id="palette" aria-label="Parts"></aside>
+
+    <section class="canvas-wrap">
+      <svg id="canvas" tabindex="0" aria-label="Wiring diagram"></svg>
+      <div class="zoom">
+        <button id="zoom-out" type="button" aria-label="Zoom out">−</button>
+        <span id="zoom-level">100%</span>
+        <button id="zoom-in" type="button" aria-label="Zoom in">+</button>
+        <button id="zoom-fit" type="button" title="Fit everything (F)">Fit</button>
+      </div>
+      <div class="hint" id="hint"></div>
+    </section>
+
+    <aside class="sidebar" aria-label="Details">
+      <div class="panel inspector" id="inspector"></div>
+      <div class="panel problems-panel">
+        <div class="panel-head"><span>Wiring check</span><span id="problem-badge" class="badge">…</span></div>
+        <div id="problems" class="problems"></div>
+      </div>
+    </aside>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

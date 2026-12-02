@@ -1,0 +1,669 @@
+// The diagram canvas: drawing, selecting, moving, wiring, panning and zooming.
+
+import { PARTS, rotPt } from './parts.js';
+import {
+  store, snap, snapshot, pushUndo, checkpoint, changed, select, selectMany, clearSelection,
+  partById, groupById, wireAt, newId, createPart, nextCanId, deleteSelection, undo, redo,
+} from './state.js';
+import { partSVG, wireSVG, groupSVG, portPos, partBox, wirePath, wireStrokeSVG, CANVAS_CSS } from './render.js';
+
+const NS = 'http://www.w3.org/2000/svg';
+export const KIND_NAMES = { pwr: 'power', can: 'CAN', eth: 'Ethernet', usb: 'USB', mot: 'motor' };
+
+let svg; let viewport; let layers; let hooks = {};
+let interaction = null;
+let draft = null;
+let spaceDown = false;
+let renderQueued = false;
+let placeCount = 0;
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+export function initEditor(svgEl, h = {}) {
+  svg = svgEl;
+  hooks = h;
+  svg.innerHTML = `<defs><style>${CANVAS_CSS}</style>
+<pattern id="grid-minor" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" fill="none" stroke="#e4e8ed" stroke-width="0.8"/></pattern>
+<pattern id="grid" width="100" height="100" patternUnits="userSpaceOnUse"><rect width="100" height="100" fill="url(#grid-minor)"/><path d="M100 0H0V100" fill="none" stroke="#d5dbe2" stroke-width="1.2"/></pattern>
+</defs>
+<rect id="bg" width="100%" height="100%" fill="#f7f8fa"/>
+<g id="viewport"><rect id="grid-bg" x="-20000" y="-20000" width="40000" height="40000" fill="url(#grid)"/>
+<g id="l-groups"></g><g id="l-wires"></g><g id="l-parts"></g><g id="l-overlay"></g></g>`;
+  viewport = svg.querySelector('#viewport');
+  layers = {
+    groups: svg.querySelector('#l-groups'),
+    wires: svg.querySelector('#l-wires'),
+    parts: svg.querySelector('#l-parts'),
+    overlay: svg.querySelector('#l-overlay'),
+  };
+
+  svg.addEventListener('pointerdown', onPointerDown);
+  svg.addEventListener('pointermove', onPointerMove);
+  svg.addEventListener('pointerup', onPointerUp);
+  svg.addEventListener('pointercancel', onPointerUp);
+  svg.addEventListener('contextmenu', (e) => e.preventDefault());
+  svg.addEventListener('wheel', onWheel, { passive: false });
+  svg.addEventListener('dblclick', onDoubleClick);
+  svg.addEventListener('pointerover', onHover);
+  svg.addEventListener('pointerleave', () => hooks.hint && hooks.hint(null));
+  svg.addEventListener('dragover', (e) => {
+    if (e.dataTransfer.types.includes('text/x-frc-part')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; }
+  });
+  svg.addEventListener('drop', (e) => {
+    const type = e.dataTransfer.getData('text/x-frc-part');
+    if (!type) return;
+    e.preventDefault();
+    const pt = toWorld(e);
+    placeItem(type, pt.x, pt.y);
+  });
+  document.addEventListener('keydown', onKeyDown);
+  document.addEventListener('keyup', (e) => { if (e.code === 'Space') { spaceDown = false; svg.classList.remove('panning'); } });
+  window.addEventListener('resize', requestRender);
+}
+
+// ---------------------------------------------------------------- rendering
+
+function buildLayers({ clean = false } = {}) {
+  const st = store.state;
+  const attached = new Set();
+  for (const w of st.wires) { attached.add(`${w.a.part}|${w.a.port}`); attached.add(`${w.b.part}|${w.b.port}`); }
+  const chk = store.check;
+  const none = new Set();
+  const ctx = {
+    attached,
+    selected: clean ? none : store.sel.parts,
+    selectedWires: clean ? none : store.sel.wires,
+    showStatus: store.powerOn && !!chk,
+    status: chk && chk.status,
+    leds: chk && chk.leds,
+    wireStatus: chk && chk.wireStatus,
+  };
+  const byId = new Map(st.parts.map((p) => [p.id, p]));
+  return {
+    groups: st.groups.map((g) => groupSVG(g, !clean && store.sel.groups.has(g.id))).join(''),
+    wires: st.wires.map((w) => {
+      const pa = byId.get(w.a.part);
+      const pb = byId.get(w.b.part);
+      return pa && pb ? wireSVG(w, portPos(pa, w.a.port), portPos(pb, w.b.port), ctx) : '';
+    }).join(''),
+    parts: st.parts.map((p) => partSVG(p, ctx)).join(''),
+  };
+}
+
+export function render() {
+  const v = store.view;
+  viewport.setAttribute('transform', `translate(${v.x} ${v.y}) scale(${v.z})`);
+  const l = buildLayers();
+  layers.groups.innerHTML = l.groups;
+  layers.wires.innerHTML = l.wires;
+  layers.parts.innerHTML = l.parts;
+  svg.classList.toggle('power-on', store.powerOn);
+  renderOverlay();
+}
+
+export function requestRender() {
+  if (renderQueued) return;
+  renderQueued = true;
+  requestAnimationFrame(() => { renderQueued = false; render(); });
+}
+
+function renderOverlay() {
+  let s = '';
+  if (draft) {
+    const from = partById(draft.from.part);
+    if (from) {
+      const a = portPos(from, draft.from.port);
+      let b = { x: draft.x, y: draft.y, dx: 0, dy: 0 };
+      if (draft.hover && draft.hover.ok) {
+        const hp = partById(draft.hover.part);
+        if (hp) b = portPos(hp, draft.hover.port);
+      }
+      const cc = store.state.canColors || {};
+      const color = draft.kind === 'pwr' ? (draft.color || 'Red')
+        : draft.kind === 'can' ? (draft.replacing ? [draft.replacing.canH, draft.replacing.canL] : [cc.h, cc.l]) : null;
+      s += `<g class="draft">${wireStrokeSVG(draft.kind, wirePath(a, b), color, draft.gauge || 12)}</g>`;
+    }
+  }
+  if (interaction && interaction.type === 'marquee') {
+    const r = rectFrom(interaction.start, interaction.cur);
+    s += `<rect class="marquee" x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}"/>`;
+  }
+  s += rotateHandlesSVG();
+  layers.overlay.innerHTML = s;
+  if (draft && draft.hover) {
+    const el = layers.parts.querySelector(`.port[data-part="${draft.hover.part}"][data-port="${CSS.escape(draft.hover.port)}"]`);
+    if (el) el.classList.add(draft.hover.ok ? 'hot' : 'bad');
+  }
+}
+
+// ---------------------------------------------------------------- coordinates
+
+function toWorld(e) {
+  const r = svg.getBoundingClientRect();
+  const v = store.view;
+  return { x: (e.clientX - r.left - v.x) / v.z, y: (e.clientY - r.top - v.y) / v.z };
+}
+
+const rectFrom = (a, b) => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) });
+const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+const inside = (pt, r) => pt.x >= r.x && pt.x <= r.x + r.w && pt.y >= r.y && pt.y <= r.y + r.h;
+
+export function contentBounds(partIds = null) {
+  const boxes = [];
+  for (const p of store.state.parts) {
+    if (partIds && !partIds.includes(p.id)) continue;
+    const b = partBox(p);
+    boxes.push({ x: b.x, y: b.y, w: b.w, h: b.h + (p.name ? 40 : 26) });
+  }
+  if (!partIds) for (const g of store.state.groups) boxes.push({ x: g.x, y: g.y - 32, w: g.w, h: g.h + 32 });
+  if (!boxes.length) return null;
+  const x = Math.min(...boxes.map((b) => b.x));
+  const y = Math.min(...boxes.map((b) => b.y));
+  return { x, y, w: Math.max(...boxes.map((b) => b.x + b.w)) - x, h: Math.max(...boxes.map((b) => b.y + b.h)) - y };
+}
+
+// ---------------------------------------------------------------- view
+
+export function zoomAt(cx, cy, factor) {
+  const v = store.view;
+  const z = clamp(v.z * factor, 0.1, 3);
+  const wx = (cx - v.x) / v.z;
+  const wy = (cy - v.y) / v.z;
+  v.x = cx - wx * z;
+  v.y = cy - wy * z;
+  v.z = z;
+  requestRender();
+  if (hooks.onZoom) hooks.onZoom(z);
+}
+
+export function zoomBy(factor) {
+  const r = svg.getBoundingClientRect();
+  zoomAt(r.width / 2, r.height / 2, factor);
+}
+
+export function fitView() {
+  const r = svg.getBoundingClientRect();
+  const b = contentBounds();
+  const v = store.view;
+  if (!b) { v.x = r.width / 2; v.y = r.height / 2; v.z = 1; }
+  else {
+    const pad = 50;
+    v.z = clamp(Math.min((r.width - pad * 2) / b.w, (r.height - pad * 2) / b.h), 0.1, 1.2);
+    v.x = r.width / 2 - (b.x + b.w / 2) * v.z;
+    v.y = r.height / 2 - (b.y + b.h / 2) * v.z;
+  }
+  requestRender();
+  if (hooks.onZoom) hooks.onZoom(v.z);
+}
+
+export function centerOn(partIds) {
+  const b = contentBounds(partIds);
+  if (!b) return;
+  const r = svg.getBoundingClientRect();
+  const v = store.view;
+  if (v.z < 0.45) v.z = 0.6;
+  v.x = r.width / 2 - (b.x + b.w / 2) * v.z;
+  v.y = r.height / 2 - (b.y + b.h / 2) * v.z;
+  requestRender();
+  if (hooks.onZoom) hooks.onZoom(v.z);
+}
+
+function viewCenter() {
+  const r = svg.getBoundingClientRect();
+  const v = store.view;
+  const off = (placeCount++ % 6) * 30;
+  return { x: (r.width / 2 - v.x) / v.z + off, y: (r.height / 2 - v.y) / v.z + off };
+}
+
+// ---------------------------------------------------------------- adding things
+
+export function placeItem(type, x, y) {
+  checkpoint();
+  if (type === 'group') {
+    const g = { id: newId('g'), x: snap(x - 180), y: snap(y - 120), w: 360, h: 240, name: 'New box', color: 'Blue' };
+    store.state.groups.push(g);
+    select('groups', g.id);
+    changed();
+    if (hooks.focusName) hooks.focusName();
+    return;
+  }
+  if (type === 'swerve') { placeSwerveModule(x, y); return; }
+  const p = createPart(type, x, y);
+  select('parts', p.id);
+  changed();
+}
+
+// A swerve module: Kraken X60 drive + Kraken X44 steer in one labeled box, with the
+// CAN pair already run from the drive motor to the steer motor. They stay two real
+// motors, so each still needs its own breaker channel and CAN ID.
+const CORNERS = ['FL', 'FR', 'BL', 'BR'];
+function placeSwerveModule(x, y) {
+  const used = new Set(store.state.parts.map((p) => p.name));
+  let corner = CORNERS.find((c) => !used.has(`${c} Drive`) && !used.has(`${c} Steer`));
+  for (let i = 5; !corner; i++) if (!used.has(`M${i} Drive`)) corner = `M${i}`;
+  // Slide right until the new module's box doesn't overlap another box.
+  const hits = (bx, by) => store.state.groups.some((o) => bx < o.x + o.w && bx + 380 > o.x && by < o.y + o.h && by + 270 > o.y);
+  for (let i = 0; i < 40 && hits(snap(x - 190), snap(y - 120)); i++) x += 400;
+  const drive = createPart('krakenx60', x - 90, y);
+  const steer = createPart('krakenx44', x + 90, y + 10);
+  drive.name = `${corner} Drive`;
+  steer.name = `${corner} Steer`;
+  const cc = store.state.canColors || {};
+  const w = { id: newId('w'), kind: 'can', a: { part: drive.id, port: 'canB' }, b: { part: steer.id, port: 'canA' }, canH: cc.h || 'Yellow', canL: cc.l || 'Green' };
+  store.state.wires.push(w);
+  const g = { id: newId('g'), x: snap(x - 190), y: snap(y - 120), w: 380, h: 270, name: `${corner} module`, color: 'Blue' };
+  store.state.groups.push(g);
+  selectMany({ parts: [drive.id, steer.id], wires: [w.id], groups: [g.id] });
+  changed();
+}
+
+export function addAtCenter(type) {
+  const c = viewCenter();
+  placeItem(type, c.x, c.y);
+}
+
+export function boxSelection() {
+  const ids = [...store.sel.parts];
+  if (!ids.length) return;
+  const b = contentBounds(ids);
+  checkpoint();
+  const pad = 30;
+  const g = { id: newId('g'), x: snap(b.x - pad), y: snap(b.y - pad), w: snap(b.w + pad * 2), h: snap(b.h + pad * 2), name: 'New box', color: 'Blue' };
+  store.state.groups.push(g);
+  select('groups', g.id);
+  changed();
+  if (hooks.focusName) hooks.focusName();
+}
+
+// Rotate the selection by 90° steps. One part turns in place; several parts (and
+// any selected boxes) turn together as one block around their shared center, so a
+// swerve module keeps its shape.
+export function rotateSelection(deg = 90) {
+  const parts = [...store.sel.parts].map(partById).filter(Boolean);
+  const groups = [...store.sel.groups].map(groupById).filter(Boolean);
+  if (!parts.length && !groups.length) return;
+  // A selected box brings the parts inside it along.
+  for (const g of groups) {
+    for (const p of store.state.parts) {
+      if (!parts.includes(p) && p.x >= g.x && p.x <= g.x + g.w && p.y >= g.y && p.y <= g.y + g.h) parts.push(p);
+    }
+  }
+  checkpoint();
+  const turn = (p) => { p.rot = (((p.rot || 0) + deg) % 360 + 360) % 360; };
+  if (parts.length === 1 && !groups.length) { turn(parts[0]); changed(); return; }
+  const b = selectionBounds();
+  const cx = snap(b.x + b.w / 2);
+  const cy = snap(b.y + b.h / 2);
+  const r = (x, y) => { const [dx, dy] = rotPt(x - cx, y - cy, deg); return [cx + dx, cy + dy]; };
+  for (const p of parts) {
+    turn(p);
+    [p.x, p.y] = r(p.x, p.y).map(snap);
+  }
+  for (const g of groups) {
+    const [nx, ny] = r(g.x + g.w / 2, g.y + g.h / 2);
+    [g.w, g.h] = [g.h, g.w];
+    g.x = snap(nx - g.w / 2);
+    g.y = snap(ny - g.h / 2);
+  }
+  changed();
+}
+
+// Bounds of the selected parts and boxes, in world coordinates.
+function selectionBounds() {
+  const boxes = [...store.sel.parts].map(partById).filter(Boolean).map(partBox);
+  for (const id of store.sel.groups) { const g = groupById(id); if (g) boxes.push({ x: g.x, y: g.y, w: g.w, h: g.h }); }
+  if (!boxes.length) return null;
+  const x = Math.min(...boxes.map((q) => q.x));
+  const y = Math.min(...boxes.map((q) => q.y));
+  return { x, y, w: Math.max(...boxes.map((q) => q.x + q.w)) - x, h: Math.max(...boxes.map((q) => q.y + q.h)) - y };
+}
+
+// Round ↺ / ↻ buttons floating above the selection. They keep the same size on
+// screen at any zoom.
+function rotateHandlesSVG() {
+  if (draft || (interaction && interaction.type !== 'none')) return '';
+  if (!store.sel.parts.size && !store.sel.groups.size) return '';
+  const b = selectionBounds();
+  if (!b) return '';
+  // Stacked just outside the selection's top-right corner, clear of labels and box titles.
+  const k = 1 / store.view.z;
+  const x = b.x + b.w + 30 * k;
+  const y = b.y + 6 * k;
+  const btnSVG = (dy, deg, label, icon) => `<g class="rot-btn" data-deg="${deg}" transform="translate(${x} ${y + (dy + 15) * k}) scale(${k})">`
+    + `<title>${label}</title><circle r="15"/><path d="${icon}"/></g>`;
+  // Arrow icons drawn on a 30px button.
+  const cw = 'M-6 -5 A8 8 0 1 0 6 -1 M6 -9 L6 -1 L-1 -2';
+  const ccw = 'M6 -5 A8 8 0 1 1 -6 -1 M-6 -9 L-6 -1 L1 -2';
+  return `<g class="rot-handles">${btnSVG(0, 90, 'Rotate right (R)', cw)}${btnSVG(36, -90, 'Rotate left (Shift+R)', ccw)}</g>`;
+}
+
+export function duplicateSelection() {
+  const ids = [...store.sel.parts];
+  if (!ids.length) return;
+  checkpoint();
+  const map = new Map();
+  for (const id of ids) {
+    const p = partById(id);
+    const c = structuredClone(p);
+    c.id = newId('p');
+    c.x += 40; c.y += 40;
+    const d = PARTS[c.type];
+    if (d.can && c.props.canId != null && d.props && d.props.some((pr) => pr.key === 'canId')) c.props.canId = nextCanId(d.can.family);
+    store.state.parts.push(c);
+    map.set(id, c.id);
+  }
+  for (const w of [...store.state.wires]) {
+    if (map.has(w.a.part) && map.has(w.b.part)) {
+      store.state.wires.push({ ...structuredClone(w), id: newId('w'), a: { part: map.get(w.a.part), port: w.a.port }, b: { part: map.get(w.b.part), port: w.b.port } });
+    }
+  }
+  selectMany({ parts: [...map.values()] });
+  changed();
+}
+
+export function selectAll() {
+  selectMany({ parts: store.state.parts.map((p) => p.id), wires: store.state.wires.map((w) => w.id), groups: store.state.groups.map((g) => g.id) });
+}
+
+// ---------------------------------------------------------------- wires
+
+function makeWire(a, b, pa, pb) {
+  const w = { id: newId('w'), kind: pa.kind, a: { ...a }, b: { ...b } };
+  if (pa.kind === 'pwr') {
+    const leads = [pa.lead, pb.lead].filter(Boolean);
+    w.gauge = leads.length ? Math.min(...leads) : 18;
+    w.color = (pa.pol || pb.pol) === '-' ? 'Black' : 'Red';
+  } else if (pa.kind === 'can') {
+    // New CAN wires use the colors picked most recently.
+    const cc = store.state.canColors || {};
+    w.canH = cc.h || 'Yellow';
+    w.canL = cc.l || 'Green';
+  }
+  return w;
+}
+
+function portDef(partId, portId) {
+  const p = partById(partId);
+  return p && PARTS[p.type].portMap[portId];
+}
+
+function startWire(partId, portId, pt, e) {
+  const port = portDef(partId, portId);
+  const existing = wireAt(partId, portId);
+  if (existing) {
+    // Grab the end of an existing wire so it can be moved to another port.
+    const snapBefore = snapshot();
+    const other = existing.a.part === partId && existing.a.port === portId ? existing.b : existing.a;
+    store.state.wires = store.state.wires.filter((w) => w !== existing);
+    draft = { from: { ...other }, kind: existing.kind, x: pt.x, y: pt.y, click: false, replacing: existing, snapBefore, color: existing.color, gauge: existing.gauge, start: [e.clientX, e.clientY] };
+  } else {
+    draft = { from: { part: partId, port: portId }, kind: port.kind, x: pt.x, y: pt.y, click: false, start: [e.clientX, e.clientY] };
+    if (port.kind === 'pwr') { draft.color = port.pol === '-' ? 'Black' : 'Red'; draft.gauge = port.lead || 18; }
+  }
+  interaction = { type: 'wire' };
+  requestRender();
+}
+
+function restoreDraft() {
+  if (draft && draft.replacing) store.state.wires.push(draft.replacing);
+}
+
+export function cancelDraft() {
+  if (!draft) return;
+  restoreDraft();
+  draft = null;
+  requestRender();
+}
+
+function canConnect(partId, portId) {
+  if (!draft) return { ok: false };
+  if (partId === draft.from.part && portId === draft.from.port) return { ok: false, why: '' };
+  const to = portDef(partId, portId);
+  if (!to) return { ok: false };
+  if (to.kind !== draft.kind) return { ok: false, why: `Can’t connect ${KIND_NAMES[draft.kind]} to ${KIND_NAMES[to.kind]}.` };
+  if (wireAt(partId, portId)) return { ok: false, why: 'That port already has a wire. Drag its end somewhere else, or delete it first.' };
+  return { ok: true };
+}
+
+function finishWire(partId, portId) {
+  const check = canConnect(partId, portId);
+  if (!check.ok) {
+    if (check.why && hooks.toast) hooks.toast(check.why);
+    cancelDraft();
+    return;
+  }
+  const fromPort = portDef(draft.from.part, draft.from.port);
+  const toPort = portDef(partId, portId);
+  pushUndo(draft.replacing ? draft.snapBefore : snapshot());
+  const w = draft.replacing
+    ? { ...draft.replacing, a: { ...draft.from }, b: { part: partId, port: portId } }
+    : makeWire(draft.from, { part: partId, port: portId }, fromPort, toPort);
+  store.state.wires.push(w);
+  draft = null;
+  select('wires', w.id);
+  changed();
+}
+
+// ---------------------------------------------------------------- pointer handling
+
+function onPointerDown(e) {
+  const pt = toWorld(e);
+  const t = e.target;
+  if (e.button === 1 || e.button === 2 || spaceDown) { startPan(e, false); return; }
+  if (e.button !== 0) return;
+  const portEl = t.closest && t.closest('.port');
+
+  if (draft && draft.click) {
+    if (portEl) finishWire(portEl.dataset.part, portEl.dataset.port);
+    else cancelDraft();
+    return;
+  }
+
+  const rotBtn = t.closest && t.closest('.rot-btn');
+  if (rotBtn) { e.stopPropagation(); rotateSelection(+rotBtn.dataset.deg); return; }
+
+  svg.setPointerCapture(e.pointerId);
+  if (portEl) { startWire(portEl.dataset.part, portEl.dataset.port, pt, e); return; }
+  const additive = e.shiftKey || e.ctrlKey || e.metaKey;
+
+  const wireEl = t.closest('.wire');
+  if (wireEl) { select('wires', wireEl.dataset.wid, additive); interaction = { type: 'none' }; return; }
+
+  const rz = t.closest('.g-resize');
+  if (rz) {
+    const g = groupById(rz.closest('.group').dataset.gid);
+    select('groups', g.id, false);
+    interaction = { type: 'gresize', g, start: pt, w: g.w, h: g.h, snap: snapshot(), moved: false };
+    return;
+  }
+
+  const gt = t.closest('.g-title, .g-edge');
+  if (gt) {
+    const g = groupById(gt.closest('.group').dataset.gid);
+    if (!additive && !store.sel.groups.has(g.id)) select('groups', g.id, false);
+    else if (additive) select('groups', g.id, true);
+    const box = { x: g.x, y: g.y, w: g.w, h: g.h };
+    const parts = store.state.parts.filter((p) => { const b = partBox(p); return inside({ x: b.x + b.w / 2, y: b.y + b.h / 2 }, box); });
+    const groups = store.state.groups.filter((o) => o !== g && o.x >= box.x && o.y >= box.y && o.x + o.w <= box.x + box.w && o.y + o.h <= box.y + box.h);
+    interaction = {
+      type: 'move', start: pt, snap: snapshot(), moved: false,
+      parts: parts.map((p) => ({ p, x: p.x, y: p.y })),
+      groups: [g, ...groups].map((o) => ({ g: o, x: o.x, y: o.y })),
+    };
+    return;
+  }
+
+  const partEl = t.closest('.part');
+  if (partEl) {
+    const id = partEl.dataset.id;
+    if (additive) {
+      select('parts', id, true);
+      if (!store.sel.parts.has(id)) { interaction = { type: 'none' }; return; }
+    } else if (!store.sel.parts.has(id)) select('parts', id, false);
+    interaction = {
+      type: 'move', start: pt, snap: snapshot(), moved: false,
+      parts: [...store.sel.parts].map((pid) => partById(pid)).filter(Boolean).map((p) => ({ p, x: p.x, y: p.y })),
+      groups: [...store.sel.groups].map((gid) => groupById(gid)).filter(Boolean).map((g) => ({ g, x: g.x, y: g.y })),
+    };
+    return;
+  }
+
+  if (e.shiftKey) interaction = { type: 'marquee', start: pt, cur: pt };
+  else startPan(e, true);
+}
+
+function startPan(e, clearOnClick) {
+  svg.setPointerCapture(e.pointerId);
+  interaction = { type: 'pan', sx: e.clientX, sy: e.clientY, vx: store.view.x, vy: store.view.y, moved: false, clearOnClick };
+  svg.classList.add('panning');
+}
+
+function onPointerMove(e) {
+  const pt = toWorld(e);
+  if (draft) {
+    draft.x = pt.x; draft.y = pt.y;
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    const portEl = el && el.closest && el.closest('.port');
+    if (portEl) {
+      const c = canConnect(portEl.dataset.part, portEl.dataset.port);
+      draft.hover = { part: portEl.dataset.part, port: portEl.dataset.port, ok: c.ok };
+    } else draft.hover = null;
+    requestRender();
+  }
+  if (!interaction) return;
+  const it = interaction;
+  if (it.type === 'pan') {
+    const dx = e.clientX - it.sx;
+    const dy = e.clientY - it.sy;
+    if (Math.hypot(dx, dy) > 3) it.moved = true;
+    store.view.x = it.vx + dx;
+    store.view.y = it.vy + dy;
+    requestRender();
+  } else if (it.type === 'move') {
+    const dx = pt.x - it.start.x;
+    const dy = pt.y - it.start.y;
+    if (!it.moved && Math.hypot(dx, dy) * store.view.z < 3) return;
+    it.moved = true;
+    for (const o of it.parts) { o.p.x = snap(o.x + dx); o.p.y = snap(o.y + dy); }
+    for (const o of it.groups) { o.g.x = snap(o.x + dx); o.g.y = snap(o.y + dy); }
+    requestRender();
+  } else if (it.type === 'gresize') {
+    it.moved = true;
+    it.g.w = Math.max(80, snap(it.w + pt.x - it.start.x));
+    it.g.h = Math.max(60, snap(it.h + pt.y - it.start.y));
+    requestRender();
+  } else if (it.type === 'marquee') {
+    it.cur = pt;
+    requestRender();
+  }
+}
+
+function onPointerUp(e) {
+  const it = interaction;
+  interaction = null;
+  svg.classList.remove('panning');
+  if (draft && it && it.type === 'wire') {
+    const moved = Math.hypot(e.clientX - draft.start[0], e.clientY - draft.start[1]) > 4;
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    const portEl = el && el.closest && el.closest('.port');
+    const samePort = portEl && portEl.dataset.part === draft.from.part && portEl.dataset.port === draft.from.port;
+    if (portEl && !samePort && (moved || !draft.replacing)) finishWire(portEl.dataset.part, portEl.dataset.port);
+    else if (!moved) {
+      if (draft.replacing) {
+        const w = draft.replacing;
+        restoreDraft();
+        draft = null;
+        select('wires', w.id);
+      } else {
+        draft.click = true; // click-to-connect: the next click on a port finishes the wire
+        if (hooks.hint) hooks.hint('Now click the port to connect to. Esc cancels.');
+      }
+    } else {
+      if (draft.replacing && hooks.toast) hooks.toast('Drop the wire end on a port to move it. Nothing changed.');
+      cancelDraft();
+    }
+    requestRender();
+    return;
+  }
+  if (!it) return;
+  if (it.type === 'pan' && !it.moved && it.clearOnClick) clearSelection();
+  if ((it.type === 'move' || it.type === 'gresize') && it.moved) { pushUndo(it.snap); changed(); }
+  if (it.type === 'marquee') {
+    const r = rectFrom(it.start, it.cur);
+    const parts = store.state.parts.filter((p) => overlaps(partBox(p), r)).map((p) => p.id);
+    const ps = new Set(parts);
+    const wires = store.state.wires.filter((w) => ps.has(w.a.part) && ps.has(w.b.part)).map((w) => w.id);
+    const groups = store.state.groups.filter((g) => g.x >= r.x && g.y >= r.y && g.x + g.w <= r.x + r.w && g.y + g.h <= r.y + r.h).map((g) => g.id);
+    selectMany({ parts, wires, groups }, true);
+    requestRender();
+  }
+}
+
+function onWheel(e) {
+  e.preventDefault();
+  const r = svg.getBoundingClientRect();
+  const delta = e.deltaMode === 1 ? e.deltaY * 30 : e.deltaY;
+  zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-delta * 0.0015));
+}
+
+function onDoubleClick(e) {
+  const g = e.target.closest && e.target.closest('.g-title');
+  const p = e.target.closest && e.target.closest('.part');
+  if ((g || p) && hooks.focusName) hooks.focusName();
+}
+
+function onHover(e) {
+  if (!hooks.hint) return;
+  const portEl = e.target.closest && e.target.closest('.port');
+  if (portEl) hooks.hint({ part: portEl.dataset.part, port: portEl.dataset.port });
+  else if (!draft) hooks.hint(null);
+}
+
+// ---------------------------------------------------------------- keyboard
+
+function onKeyDown(e) {
+  const tag = (e.target.tagName || '').toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target.isContentEditable) return;
+  const mod = e.ctrlKey || e.metaKey;
+  const k = e.key.toLowerCase();
+  if (e.code === 'Space') { spaceDown = true; svg.classList.add('panning'); e.preventDefault(); return; }
+  if (mod && k === 'z' && !e.shiftKey) { e.preventDefault(); undo(); return; }
+  if ((mod && k === 'y') || (mod && k === 'z' && e.shiftKey)) { e.preventDefault(); redo(); return; }
+  if (mod && k === 'd') { e.preventDefault(); duplicateSelection(); return; }
+  if (mod && k === 'a') { e.preventDefault(); selectAll(); return; }
+  if (mod) return;
+  if (k === 'delete' || k === 'backspace') { e.preventDefault(); deleteSelection(); }
+  else if (k === 'escape') { if (draft) cancelDraft(); else clearSelection(); }
+  else if (k === 'r') rotateSelection(e.shiftKey ? -90 : 90);
+  else if (k === 'f') fitView();
+  else if (k === 'g') boxSelection();
+  else if (k === '=' || k === '+') zoomBy(1.2);
+  else if (k === '-') zoomBy(1 / 1.2);
+}
+
+// ---------------------------------------------------------------- export
+
+export async function exportPNG(title) {
+  const b = contentBounds();
+  if (!b) return false;
+  const pad = 40;
+  const top = title ? 50 : 0;
+  const x = b.x - pad;
+  const y = b.y - pad - top;
+  const w = b.w + pad * 2;
+  const h = b.h + pad * 2 + top;
+  const l = buildLayers({ clean: true });
+  const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  const heading = title ? `<text x="${b.x}" y="${b.y - pad - 10}" style="font:700 28px system-ui,sans-serif;fill:#1f2328">${esc(title)}</text>` : '';
+  const src = `<svg xmlns="${NS}" viewBox="${x} ${y} ${w} ${h}" width="${w}" height="${h}"><style>${CANVAS_CSS}</style>`
+    + `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#ffffff"/>${heading}${l.groups}${l.wires}${l.parts}</svg>`;
+  const img = new Image();
+  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(src)}`;
+  await img.decode();
+  const scale = Math.min(2, 12000 / Math.max(w, h));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(w * scale);
+  canvas.height = Math.round(h * scale);
+  canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+  return new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+}
