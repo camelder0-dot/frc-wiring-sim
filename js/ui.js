@@ -361,7 +361,12 @@ function emptyPanel(onExample) {
       h('li', {}, h('kbd', {}, 'Ctrl'), '+', h('kbd', {}, 'Z'), 'Undo'),
       h('li', {}, h('kbd', {}, 'F'), 'Fit everything in view'),
       h('li', {}, h('kbd', {}, 'Shift'), '+ drag', ' Select several'),
-      h('li', {}, h('kbd', {}, 'Space'), '+ drag', ' Pan')));
+      h('li', {}, h('kbd', {}, 'Space'), '+ drag', ' Pan')),
+    h('div', { class: 'about' },
+      h('b', {}, 'Made by FRC Team 4982, Olympus Robotics'), h('br'),
+      'We built this for our own team, then opened it up for everyone. It’s free and ',
+      h('a', { href: 'https://github.com/camelder0-dot/frc-wiring-sim', target: '_blank', rel: 'noopener' }, 'open source'),
+      '. Specs may be wrong, so check the game manual before inspection.'));
 }
 
 export function renderInspector({ onExample } = {}) {

@@ -213,16 +213,16 @@ export const CANVAS_CSS = `
 .tag{font:600 9px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;dominant-baseline:central;fill:#343a40;pointer-events:none}
 .tag.light{fill:#ced4da}
 .part-label{font:600 13px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;text-anchor:middle;dominant-baseline:central;fill:#343a40;pointer-events:none;stroke:#fff;stroke-width:4px;stroke-linejoin:round;paint-order:stroke}
-.part-label.named{font-weight:700;fill:#1c7ed6}
+.part-label.named{font-weight:700;fill:#2357d9}
 .part-sub{font:11px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;text-anchor:middle;dominant-baseline:central;fill:#868e96;pointer-events:none;stroke:#fff;stroke-width:3.5px;stroke-linejoin:round;paint-order:stroke}
 .part{cursor:move}
 .part .body-hit{fill:transparent}
 .part .outline{fill:none;stroke:none}
-.part.selected .outline{stroke:#339af0;stroke-width:3;fill:#339af014}
+.part.selected .outline{stroke:#3b6fe0;stroke-width:3;fill:#3b6fe014}
 .part.st-error .outline{stroke:#e03131;stroke-width:3;stroke-dasharray:8 5}
 .part.st-warn .outline{stroke:#f59f00;stroke-width:3;stroke-dasharray:8 5}
 .part.st-ok .outline{stroke:#2f9e44;stroke-width:2.5}
-.part.selected.st-error .outline,.part.selected.st-warn .outline,.part.selected.st-ok .outline{fill:#339af014}
+.part.selected.st-error .outline,.part.selected.st-warn .outline,.part.selected.st-ok .outline{fill:#3b6fe014}
 .port{cursor:crosshair}
 .port .phit{fill:transparent}
 .port .pv{stroke-width:2;fill:#fff}
@@ -230,13 +230,13 @@ export const CANVAS_CSS = `
 .port.k-can .pv{stroke:#2f9e44}.port.k-eth .pv{stroke:#2f6fd6}.port.k-usb .pv{stroke:#7b8794}.port.k-mot .pv{stroke:#495057}
 .port.on.k-pwr .pv{fill:#6c737a}.port.on.k-pwr.pos .pv{fill:#d63a2f}.port.on.k-pwr.neg .pv{fill:#1b1b1b}
 .port.on.k-can .pv{fill:#e8c81e}.port.on.k-eth .pv{fill:#2f6fd6}.port.on.k-usb .pv{fill:#7b8794}.port.on.k-mot .pv{fill:#495057}
-.port:hover .pv,.port.hot .pv{stroke:#1c7ed6;stroke-width:3.5}
+.port:hover .pv,.port.hot .pv{stroke:#2357d9;stroke-width:3.5}
 .port.bad .pv{stroke:#e03131;stroke-width:3.5}
 .wire path{fill:none;stroke-linecap:round;pointer-events:none}
 .wire .w-hit{stroke:transparent;stroke-width:16;pointer-events:stroke;cursor:pointer}
 .wire .w-sel{stroke:transparent;stroke-width:14}
-.wire:hover .w-sel{stroke:#339af033}
-.wire.selected .w-sel{stroke:#339af066}
+.wire:hover .w-sel{stroke:#3b6fe033}
+.wire.selected .w-sel{stroke:#3b6fe066}
 .wire.st-error .w-sel{stroke:#e0313155}
 .wire.st-warn .w-sel{stroke:#f59f0055}
 .draft path{fill:none;stroke-linecap:round;opacity:.85;pointer-events:none}
@@ -248,13 +248,13 @@ export const CANVAS_CSS = `
 .group:hover .g-resize,.group.selected .g-resize{opacity:.9}
 .group.selected .g-edge{stroke-width:3.5;stroke-dasharray:none}
 .rot-btn{cursor:pointer}
-.rot-btn circle{fill:#fff;stroke:#339af0;stroke-width:2;filter:drop-shadow(0 1px 2px #0003)}
+.rot-btn circle{fill:#fff;stroke:#3b6fe0;stroke-width:2;filter:drop-shadow(0 1px 2px #0003)}
 .rot-btn path{pointer-events:none}
-.rot-btn .arc{fill:none;stroke:#1c7ed6;stroke-width:2.4;stroke-linecap:round}
-.rot-btn .head{fill:#1c7ed6;stroke:#1c7ed6;stroke-width:1;stroke-linejoin:round}
-.rot-btn:hover circle{fill:#1c7ed6}.rot-btn:hover .arc{stroke:#fff}.rot-btn:hover .head{fill:#fff;stroke:#fff}
+.rot-btn .arc{fill:none;stroke:#2357d9;stroke-width:2.4;stroke-linecap:round}
+.rot-btn .head{fill:#2357d9;stroke:#2357d9;stroke-width:1;stroke-linejoin:round}
+.rot-btn:hover circle{fill:#2357d9}.rot-btn:hover .arc{stroke:#fff}.rot-btn:hover .head{fill:#fff;stroke:#fff}
 .draft.removing{opacity:.35}
-.marquee{fill:#339af01a;stroke:#339af0;stroke-width:1.5;stroke-dasharray:5 4;pointer-events:none}
+.marquee{fill:#3b6fe01a;stroke:#3b6fe0;stroke-width:1.5;stroke-dasharray:5 4;pointer-events:none}
 .led{stroke:#000;stroke-width:1}
 .led-off{fill:#3a3d42}
 .led-green{fill:#40c057;color:#40c057}.led-orange{fill:#fd7e14;color:#fd7e14}.led-red{fill:#fa5252;color:#fa5252}

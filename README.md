@@ -6,6 +6,9 @@ on to see each device's status lights the way they'd look on the real robot.
 
 **Use it online:** https://camelder0-dot.github.io/frc-wiring-sim/
 
+Made by [FRC Team 4982, Olympus Robotics](https://team4982.com). We built it for
+our own team, then opened it up for everyone.
+
 > **Heads up:** this was built quickly with an AI coding assistant and hasn't been
 > tested much. Specs may be wrong. Don't treat it as the source of truth for
 > inspection; check the game manual and manufacturer docs. Corrections welcome.

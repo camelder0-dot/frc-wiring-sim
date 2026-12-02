@@ -23,8 +23,7 @@ export function initEditor(svgEl, h = {}) {
   svg = svgEl;
   hooks = h;
   svg.innerHTML = `<defs><style>${CANVAS_CSS}</style>
-<pattern id="grid-minor" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" fill="none" stroke="#e4e8ed" stroke-width="0.8"/></pattern>
-<pattern id="grid" width="100" height="100" patternUnits="userSpaceOnUse"><rect width="100" height="100" fill="url(#grid-minor)"/><path d="M100 0H0V100" fill="none" stroke="#d5dbe2" stroke-width="1.2"/></pattern>
+<pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse"><rect width="20" height="20" fill="#f5f7fa"/><circle cx="10" cy="10" r="1" fill="#d3dae4"/></pattern>
 </defs>
 <rect id="bg" width="100%" height="100%" fill="#f7f8fa"/>
 <g id="viewport"><rect id="grid-bg" x="-20000" y="-20000" width="40000" height="40000" fill="url(#grid)"/>
