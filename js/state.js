@@ -14,6 +14,7 @@ export const store = {
   view: { x: 0, y: 0, z: 1 },
   sel: { parts: new Set(), wires: new Set(), groups: new Set() },
   docId: null,
+  ready: false, // nothing is saved until a diagram has been loaded or created
   powerOn: false,
   check: null,
   undoStack: [],
@@ -86,6 +87,7 @@ function writeIndexEntry(id, state) {
 }
 
 export function save() {
+  if (!store.ready) return;
   if (!store.docId) store.docId = newDocId();
   writeJSON(docKey(store.docId), store.state);
   writeIndexEntry(store.docId, store.state);
@@ -102,9 +104,12 @@ export function loadSaved() {
     writeJSON(CURRENT_KEY, id);
   }
   try { localStorage.removeItem(STORAGE_KEY); } catch { /* ignore */ }
-  const id = readJSON(CURRENT_KEY) || (listDiagrams()[0] || {}).id;
-  const doc = id && readJSON(docKey(id));
-  return doc ? { id, state: doc } : null;
+  // The last open diagram, or the most recent one if that was deleted.
+  for (const id of [readJSON(CURRENT_KEY), ...listDiagrams().map((d) => d.id)]) {
+    const doc = id && readJSON(docKey(id));
+    if (doc) return { id, state: doc };
+  }
+  return null;
 }
 
 // Start a new diagram (blank, the example, or a shared one). The one that was
@@ -115,7 +120,8 @@ function dropIfBlank() {
 }
 
 export function newDiagram(raw = emptyState()) {
-  dropIfBlank();
+  if (store.ready) dropIfBlank();
+  store.ready = true;
   store.docId = newDocId();
   setState(raw);
 }
@@ -123,7 +129,8 @@ export function newDiagram(raw = emptyState()) {
 export function openDiagram(id) {
   const doc = readJSON(docKey(id));
   if (!doc) return false;
-  if (id !== store.docId) dropIfBlank();
+  if (store.ready && id !== store.docId) dropIfBlank();
+  store.ready = true;
   store.docId = id;
   setState(doc);
   return true;

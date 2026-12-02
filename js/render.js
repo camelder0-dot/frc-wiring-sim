@@ -184,7 +184,8 @@ export function groupSVG(g, selected) {
 // Kept inside the SVG so exported images look the same as the editor.
 
 export const CANVAS_CSS = `
-.pt{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;text-anchor:middle;dominant-baseline:central;fill:#1f2328;pointer-events:none}
+.pt:not([text-anchor]){text-anchor:middle}
+.pt{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;dominant-baseline:central;fill:#1f2328;pointer-events:none}
 .pt.light{fill:#eef1f4}.pt.dim{fill:#9aa1aa}.pt.muted{fill:#5c6670}.pt.accent{fill:#f59f00}.pt.red{fill:#ff6b6b}
 .tag{font:600 9px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;dominant-baseline:central;fill:#343a40;pointer-events:none}
 .tag.light{fill:#ced4da}

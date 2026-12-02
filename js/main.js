@@ -192,7 +192,7 @@ async function start() {
   }
   if (!loaded) {
     const saved = loadSaved();
-    if (saved) { store.docId = saved.id; setState(saved.state); } else newDiagram(buildExample());
+    if (saved) openDiagram(saved.id); else newDiagram(buildExample());
   }
   render();
   fitView();
