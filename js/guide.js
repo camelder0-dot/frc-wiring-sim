@@ -1,6 +1,6 @@
 // Built-in wiring guide: a short, plain-language reference for new team members.
 
-import { h } from './ui.js';
+import { h } from './dom.js';
 
 const SECTIONS = [
   {

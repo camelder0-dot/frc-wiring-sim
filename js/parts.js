@@ -2,19 +2,74 @@
 //
 // Every part is plain data: a drawing, a list of ports, and a few facts the
 // wiring checker uses (how it is powered, whether it is on CAN, and so on).
-// To add a new part, copy a similar entry and change it.
+// To add a new part, copy a similar entry and change it. validateParts() at the
+// bottom of this file logs a console error for common mistakes.
 //
-// Port fields:
+// IMPORTANT: `type` and port `id`s are saved in every diagram file and share
+// link. Renaming one silently drops those parts/wires from old diagrams, so
+// add a new part instead of renaming an old one.
+//
+// ---- Part fields (def({...}))
+//   type         unique id, e.g. 'krakenx60' (see IMPORTANT above)
+//   name         name shown in the palette and in problem messages
+//   short        optional shorter name for messages ('PDH')
+//   cat          palette section: one of the CATEGORIES ids below
+//   desc         one or two plain-language sentences for the side panel
+//   docs         optional link to the manufacturer's page
+//   bbox         [x, y, width, height] of the body, around the part's center (0,0)
+//   ports        list of P(...) ports, see "Port fields"
+//   draw(part, lightStates)  returns the SVG for the body (no ports or leds)
+//   dark         true if the body is dark, so labels drawn on it use light text
+//
+//   power        { plus, minus, role } if it takes 12V: the + and − port ids and
+//                role 'motor' | 'core' (robot controller) | 'radio' | 'device'.
+//                Optional maxBreaker: the breaker/fuse size the fix suggests
+//                when the device's terminals are too small for its channel.
+//   controller   true for a robot controller (roboRIO, SystemCore). Needs canBus.
+//   canBus       controller only: port ids that each start their own CAN bus
+//   can          { ports, family, optional } if it is a CAN device. family groups
+//                devices that must have unique IDs ('CTRE Talon FX').
+//                optional: true means "doesn't have to be on CAN".
+//   canTerm      true for a CAN terminator; its CAN port must be named 'A'
+//   links        [[portA, portB], ...] ports joined inside the part (a connector,
+//                a motor's CAN in/out). Both ports must be the same kind.
+//   pd           power distribution boards only, see the PDH/PDP entries.
+//                PD boards must have ports 'vin+', 'vin-' and 'ch{n}+', 'ch{n}-'.
+//   motorNeeds   motors without a built-in controller: part types it can plug
+//                into. The motor's port and the controller's port are both 'mot'.
+//   ethDevice    true if it needs Ethernet to a radio AUX port or the controller
+//   usbDevice    true if it plugs into a controller USB port; its port is 'usb'
+//   accept(part, port)  optional: AWG range for every power port (connectors)
+//   autoName(part)      optional: default name from its settings ('Powerpole PP45')
+//   defaults     starting values for props
+//   props        settings shown in the side panel: { key, label, type } with
+//                type 'int' (min, max) | 'bool' | 'select' (options) | 'pdhBreakers'
+//
+//   leds         [[x, y, r?], ...] status light positions on the body
+//   lights(ctx)  returns one state per entry in `leds`, in the same order.
+//                ctx: { part, on (has power), canLive (talking to a powered
+//                controller over CAN), canDevices (controller: how many CAN
+//                devices reach it), radioLinked (controller: wired to a radio),
+//                rioLinked (radio: a powered controller is on its RIO port) }.
+//                A state is { c: 'off'|'green'|'red'|..., title, blink, fast,
+//                alt (out of phase), dim, scan, delay }.
+//
+// Fixed type names the checker looks for: 'battery' (ports '+', '-') and
+// 'breaker' (ports 'bat', 'out'). The radio is any part with power.role
+// 'radio'; its ports 'rio' and 'ds' are checked by name.
+//
+// ---- Port fields (P(id, label, kind, x, y, dir, {extra}))
 //   id, label    unique id within the part, and the name shown to people
 //   kind         'pwr' | 'can' | 'eth' | 'usb' | 'mot' (motor phase bundle)
-//   pol          '+' or '-' for power terminals with a fixed polarity
 //   x, y         position relative to the part's center
 //   dir          which way a wire leaves the port: 'u' | 'd' | 'l' | 'r'
+//   pol          '+' or '-' for power terminals with a fixed polarity
 //   from         optional [x, y] on the body; a short lead is drawn from here
-//   accept       optional { min, max } AWG range the terminal physically fits
+//   accept       optional { min, max } AWG range the terminal physically fits.
+//                AWG runs backwards: min is the THICKEST wire, max the thinnest.
 //   lead         default AWG for a new wire started from this port
 //   tag          optional short text printed next to the port
-//   ch           PDH channel number (PDH only)
+//   ch           channel number (power distribution boards only)
 
 export const GAUGES = [4, 6, 8, 10, 12, 14, 16, 18, 20, 22];
 export const HIGH_BREAKERS = [0, 5, 10, 15, 20, 25, 30, 40];
@@ -74,6 +129,32 @@ const def = (d) => { PARTS[d.type] = d; return d; };
 const P = (id, label, kind, x, y, dir, extra = {}) => ({ id, label, kind, x, y, dir, ...extra });
 
 const CAN_ID = { key: 'canId', label: 'CAN ID', type: 'int', min: 0, max: 62 };
+
+// ---------------------------------------------------------------- status lights
+// Lights show the robot as it sits on the cart: powered, code running, robot
+// disabled, not on the field. Each `lights` function returns one state per `leds`
+// entry; hovering a light shows its title.
+
+const off = (title) => ({ c: 'off', title });
+const allOff = (ctx, title = 'Off: no power') => PARTS[ctx.part.type].leds.map(() => off(title));
+
+// CTRE Talon FX (Krakens, Falcon) and Pigeon 2.0: two LEDs.
+function ctreLights(ctx) {
+  if (!ctx.on) return allOff(ctx);
+  if (!ctx.canLive) {
+    const t = 'Alternating red: no CAN signal';
+    return [{ c: 'red', blink: true, title: t }, { c: 'red', blink: true, alt: true, title: t }];
+  }
+  const t = 'Blinking orange together: CAN OK, robot disabled';
+  return [{ c: 'orange', blink: true, title: t }, { c: 'orange', blink: true, title: t }];
+}
+
+// REV SPARK MAX / Flex: one LED, default brake mode.
+function sparkLights(ctx) {
+  if (!ctx.on) return allOff(ctx);
+  if (!ctx.canLive) return [{ c: 'magenta', blink: true, title: 'Blinking magenta: brake mode, no CAN signal' }];
+  return [{ c: 'magenta', title: 'Solid magenta: brake mode, CAN OK, disabled' }];
+}
 
 // ---------------------------------------------------------------- drawings
 
@@ -156,13 +237,23 @@ def({
   ports: [
     P('v+', 'Power + (Weidmüller)', 'pwr', -150, 106, 'd', { pol: '+', from: [-150, 80], accept: { min: 18, max: 18 }, lead: 18, tag: '+' }),
     P('v-', 'Power − (Weidmüller)', 'pwr', -128, 106, 'd', { pol: '-', from: [-128, 80], accept: { min: 18, max: 18 }, lead: 18, tag: '−' }),
-    ...[0, 1, 2, 3, 4].map((i) => P(`can${i}`, `CAN FD bus ${i}`, 'can', -78 + i * 50, 106, 'd', { from: [-78 + i * 50, 80], tag: `CAN${i}`, bus: i })),
+    ...[0, 1, 2, 3, 4].map((i) => P(`can${i}`, `CAN FD bus ${i}`, 'can', -78 + i * 50, 106, 'd', { from: [-78 + i * 50, 80], tag: `CAN${i}` })),
     P('eth1', 'Ethernet (Gigabit)', 'eth', 204, -58, 'r', { from: [170, -58], tag: 'ETH' }),
     ...[0, 1, 2, 3].map((i) => P(`usb${i + 1}`, `USB-A ${i + 1}`, 'usb', 204, -22 + i * 26, 'r', { from: [170, -22 + i * 26], tag: `USB${i + 1}` })),
   ],
-  power: { plus: 'v+', minus: 'v-', role: 'core' },
+  power: { plus: 'v+', minus: 'v-', role: 'core', maxBreaker: 10 },
   canBus: ['can0', 'can1', 'can2', 'can3', 'can4'],
   leds: [[86, -62, 4.5], [110, -62, 4.5], [134, -62, 4.5]],
+  // The OLED text rides along on the returned array as `.screen`.
+  lights: (ctx) => {
+    if (!ctx.on) return Object.assign([off('POWER off: no power or reversed polarity'), off('MODE'), off('STATUS')], { screen: [] });
+    const n = ctx.canDevices;
+    return Object.assign([
+      { c: 'green', title: 'POWER solid green: normal' },
+      { c: 'yellow', title: 'MODE solid yellow: robot disabled' },
+      off('STATUS off: no faults'),
+    ], { screen: ['TEAM ----', 'DISABLED', ctx.radioLinked ? 'RADIO  linked' : 'RADIO  none', `CAN    ${n} device${n === 1 ? '' : 's'}`] });
+  },
   draw: (p, leds) => {
     const on = leds && leds[0] && leds[0].c !== 'off';
     const lines = (leds && leds.screen) || [];
@@ -196,14 +287,22 @@ def({
   ports: [
     P('v+', 'Power + (Weidmüller)', 'pwr', -154, -40, 'l', { pol: '+', from: [-128, -40], accept: { min: 16, max: 22 }, lead: 18, tag: 'V+' }),
     P('v-', 'Power − (Weidmüller)', 'pwr', -154, -18, 'l', { pol: '-', from: [-128, -18], accept: { min: 16, max: 22 }, lead: 18, tag: 'GND' }),
-    P('can0', 'CAN bus', 'can', -154, 24, 'l', { from: [-128, 24], tag: 'CAN', bus: 0 }),
+    P('can0', 'CAN bus', 'can', -154, 24, 'l', { from: [-128, 24], tag: 'CAN' }),
     P('eth1', 'Ethernet', 'eth', 154, -40, 'r', { from: [128, -40], tag: 'ETH' }),
     P('usb1', 'USB-A 1', 'usb', 154, -6, 'r', { from: [128, -6], tag: 'USB1' }),
     P('usb2', 'USB-A 2', 'usb', 154, 20, 'r', { from: [128, 20], tag: 'USB2' }),
   ],
-  power: { plus: 'v+', minus: 'v-', role: 'core' },
+  power: { plus: 'v+', minus: 'v-', role: 'core', maxBreaker: 10 },
   canBus: ['can0'],
   leds: [[-60, 58, 4.5], [-30, 58, 4.5], [0, 58, 4.5], [30, 58, 4.5], [60, 58, 4.5], [90, 58, 4.5]],
+  lights: (ctx) => (!ctx.on ? allOff(ctx) : [
+    { c: 'green', title: 'POWER solid green: powered, voltage good' },
+    off('STATUS off: running normally'),
+    off('RADIO: not used on the roboRIO 2.0'),
+    off('COMM off: no driver station connected (normal on the cart)'),
+    off('MODE off: robot disabled'),
+    { c: 'orange', title: 'RSL solid: robot disabled' },
+  ]),
   draw: () => `<rect x="-128" y="-80" width="256" height="160" rx="12" fill="#c4c9cf" stroke="#6b737c" stroke-width="2"/>
 <rect x="-92" y="-70" width="184" height="104" rx="8" fill="#2a2e33"/>
 <text x="0" y="-36" class="pt light" font-size="22" font-weight="800">roboRIO 2.0</text>
@@ -231,8 +330,15 @@ def({
     P('aux1', 'AUX 1 (PoE passthrough)', 'eth', 19, 76, 'd', { from: [19, 56], tag: 'AUX1' }),
     P('aux2', 'AUX 2 (PoE passthrough)', 'eth', 57, 76, 'd', { from: [57, 56], tag: 'AUX2' }),
   ],
-  power: { plus: 'v+', minus: 'v-', role: 'radio' },
+  power: { plus: 'v+', minus: 'v-', role: 'radio', maxBreaker: 10 },
   leds: [[-56, -38, 4.5], [-28, -38, 4.5], [0, -38, 4.5], [28, -38, 4.5], [56, -38, 4.5]],
+  lights: (ctx) => (!ctx.on ? allOff(ctx) : [
+    { c: 'green', title: 'PWR green: powered' },
+    { c: 'green', blink: true, title: 'SYS blinking once a second: running, but can’t reach the field (normal in the pits)' },
+    { c: 'green', title: '2.4G green: Wi-Fi available' },
+    off('6G off: no driver station connected'),
+    ctx.rioLinked ? { c: 'green', title: 'RIO green: link to the robot controller' } : off('RIO off: nothing linked on the RIO port'),
+  ]),
   draw: () => `<rect x="-98" y="-60" width="196" height="116" rx="12" fill="#1e2124" stroke="#0b0c0d" stroke-width="2"/>
 <rect x="-104" y="-26" width="8" height="48" rx="2" fill="#2b2b2b"/>
 <text x="-56" y="-50" class="pt dim" font-size="7">PWR</text><text x="-28" y="-50" class="pt dim" font-size="7">SYS</text>
@@ -348,6 +454,17 @@ def({
   props: [CAN_ID, { key: 'term', label: 'CAN termination switch on', type: 'bool' }, { key: 'breakers', label: 'Breakers & fuses', type: 'pdhBreakers' }],
   // Main status LED, then one small LED per channel (lit red when a breaker/fuse is missing or tripped).
   leds: [[250, -94], ...pdhChannelLeds()],
+  lights: (ctx) => {
+    const { part, on, canLive } = ctx;
+    const main = !on ? off('Off: no power')
+      : canLive ? { c: 'green', title: 'Solid green: talking to the controller over CAN' }
+        : { c: 'blue', title: 'Solid blue: powered, no CAN communication' };
+    const br = part.props.breakers || [];
+    const chans = Array.from({ length: 24 }, (_, n) => (on && !br[n]
+      ? { c: 'red', title: `Channel ${n}: solid red, no breaker or fuse so no voltage` }
+      : off(`Channel ${n}: off = OK`)));
+    return [main, ...chans];
+  },
   draw: (p) => {
     const br = p.props.breakers || defaultBreakers();
     let s = `<rect x="-280" y="-110" width="560" height="220" rx="12" fill="#2a2d31" stroke="#111" stroke-width="2"/>
@@ -419,14 +536,15 @@ def({
   short: 'PDP',
   cat: 'power',
   dark: true,
-  desc: 'CTR Electronics Power Distribution Panel 2.0. 24 ATO channels, every one 40A capable, with lever WAGO outputs (22–10 AWG) and M6 input studs for 4 or 6 AWG. It has no CAN connection and no status lights: current is measured by the motor controllers instead. Put a 10A breaker on the channels for SystemCore and the radio.',
+  desc: 'CTR Electronics Power Distribution Panel 2.0. 24 ATO channels, every one 40A capable, with lever WAGO outputs (22–10 AWG) and M6 input studs for 4 or 6 AWG. It has no CAN connection and no status lights: current is measured by the motor controllers instead. Put a 10A breaker on the channels for the robot controller and the radio.',
   docs: 'https://store.ctr-electronics.com/products/pdp-2',
   bbox: [-296, -154, 622, 308],
   ports: pdp2Ports(),
   pd: {
+    // hasLow: false means there are no separate low-current channels.
     channels: 24, isLow: () => false, switchable: null, hasLow: false, lowKind: 'breaker',
     highText: 'any channel', lowText: 'any channel',
-    note: 'All 24 channels take ATO breakers or fuses up to 40A. Use 10A for SystemCore and the radio.',
+    note: 'All 24 channels take ATO breakers or fuses up to 40A. Use 10A for the robot controller and the radio.',
   },
   defaults: { breakers: defaultBreakersPdp2() },
   props: [{ key: 'breakers', label: 'Breakers & fuses', type: 'pdhBreakers' }],
@@ -480,6 +598,7 @@ def({
   can: { ports: ['canA', 'canB'], family: 'CTRE Talon FX' },
   props: [CAN_ID],
   leds: [[-8, -16, 4], [8, -16, 4]],
+  lights: ctreLights,
   draw: () => krakenBody(75, 'X60'),
 });
 
@@ -497,6 +616,7 @@ def({
   can: { ports: ['canA', 'canB'], family: 'CTRE Talon FX' },
   props: [CAN_ID],
   leds: [[-7, -12, 3.5], [7, -12, 3.5]],
+  lights: ctreLights,
   draw: () => krakenBody(58, 'X44'),
 });
 
@@ -513,6 +633,7 @@ def({
   can: { ports: ['canA', 'canB'], family: 'CTRE Talon FX' },
   props: [CAN_ID],
   leds: [[-7, 30, 3.5], [7, 30, 3.5]],
+  lights: ctreLights,
   draw: () => `<circle r="46" fill="#202020" stroke="#050505" stroke-width="2"/>
 <circle r="39" fill="none" stroke="#3a3a3a" stroke-width="9" stroke-dasharray="3 3.2"/>
 <circle r="27" fill="#2b2b2b"/><circle r="8" fill="#a3a9b1"/>
@@ -533,6 +654,7 @@ def({
   can: { ports: ['canA', 'canB'], family: 'REV SPARK' },
   props: [CAN_ID],
   leds: [[34, -14]],
+  lights: sparkLights,
   draw: () => sparkBody('SPARK', 'MAX'),
 });
 
@@ -549,6 +671,7 @@ def({
   can: { ports: ['canA', 'canB'], family: 'REV SPARK' },
   props: [CAN_ID],
   leds: [[34, -14]],
+  lights: sparkLights,
   draw: () => sparkBody('SPARK', 'FLEX'),
 });
 
@@ -590,7 +713,7 @@ def({
   name: 'Limelight 4',
   cat: 'sensors',
   dark: true,
-  desc: 'Smart vision camera. 5–26V into its Weidmüller plug (18–20 AWG, on a 5A or 10A channel), and Gigabit Ethernet to a radio AUX port or SystemCore. Its status lights sweep slowly when it sees no targets and quickly when it does.',
+  desc: 'Smart vision camera. 5–26V into its Weidmüller plug (18–20 AWG, on a 5A or 10A channel), and Gigabit Ethernet to a radio AUX port or the robot controller. Its status lights sweep slowly when it sees no targets and quickly when it does.',
   docs: 'https://docs.limelightvision.io/docs/docs-limelight/getting-started/limelight-4',
   bbox: [-100, -60, 200, 146],
   ports: [
@@ -598,8 +721,11 @@ def({
     P('v-', 'Power − (Weidmüller)', 'pwr', -42, 80, 'd', { pol: '-', from: [-42, 60], accept: { min: 18, max: 20 }, lead: 18 }),
     P('eth', 'Ethernet (Gigabit)', 'eth', 10, 80, 'd', { from: [10, 60], tag: 'ETH' }),
   ],
-  power: { plus: 'v+', minus: 'v-', role: 'device' },
+  power: { plus: 'v+', minus: 'v-', role: 'device', maxBreaker: 10 },
+  ethDevice: true,
   leds: [[40, -44, 3], [52, -44, 3], [64, -44, 3], [76, -44, 3]],
+  lights: (ctx) => (!ctx.on ? allOff(ctx)
+    : [0, 1, 2, 3].map((i) => ({ c: 'green', scan: true, delay: -(1.6 - i * 0.4), title: 'Slow sweep: running, no targets in view' }))),
   draw: () => `<rect x="-100" y="-60" width="200" height="120" rx="12" fill="#1b1c1f" stroke="#000" stroke-width="2"/>
 <rect x="-92" y="-52" width="184" height="104" rx="8" fill="none" stroke="#2c2e33" stroke-width="2"/>
 <circle cx="-30" cy="-2" r="34" fill="#0d0e10" stroke="#3b3d42" stroke-width="5"/>
@@ -615,7 +741,7 @@ def({
   type: 'thriftycam',
   name: 'ThriftyCam',
   cat: 'sensors',
-  desc: 'USB 3.0 camera (UVC) with a USB-C port, powered over USB. Plug it into a USB port on SystemCore or a coprocessor. It has no status light.',
+  desc: 'USB 3.0 camera (UVC) with a USB-C port, powered over USB. Plug it into a USB port on the robot controller or a coprocessor. It has no status light.',
   docs: 'https://www.thethriftybot.com/products/thriftycam',
   bbox: [-40, -40, 80, 104],
   ports: [P('usb', 'USB-C', 'usb', 0, 58, 'd', { from: [0, 40] })],
@@ -640,6 +766,12 @@ def({
   can: { ports: ['canA', 'canB'], family: 'CTRE CANcoder' },
   props: [CAN_ID],
   leds: [[21, -21, 4]],
+  // One LED: rapid blink color shows the magnet, brightness shows CAN.
+  lights: (ctx) => {
+    if (!ctx.on) return allOff(ctx);
+    if (!ctx.canLive) return [{ c: 'green', blink: true, fast: true, dim: true, title: 'Dim rapid blink: no CAN since power-up (green assumes the magnet is in range)' }];
+    return [{ c: 'green', blink: true, fast: true, title: 'Bright rapid green: CAN OK, magnet in range' }];
+  },
   draw: () => `<rect x="-32" y="-32" width="64" height="64" rx="10" fill="#26282c" stroke="#0a0a0a" stroke-width="2"/>
 <circle cy="-4" r="13" fill="#3a3d42" stroke="#55595f" stroke-width="2"/><circle cy="-4" r="5" fill="#b0b6be"/>
 <text y="21" class="pt light" font-size="8" font-weight="700">CANcoder</text>`,
@@ -658,6 +790,7 @@ def({
   can: { ports: ['canA', 'canB'], family: 'CTRE Pigeon 2' },
   props: [CAN_ID],
   leds: [[24, -20, 3.5], [34, -20, 3.5]],
+  lights: ctreLights,
   draw: () => `<rect x="-42" y="-30" width="84" height="60" rx="8" fill="#2c2e33" stroke="#0a0a0a" stroke-width="2"/>
 <text y="-5" class="pt light" font-size="12" font-weight="700">Pigeon 2.0</text>
 <text y="11" class="pt dim" font-size="9">Gyro / IMU</text>`,
@@ -680,7 +813,6 @@ def({
     P('B-', 'Side B −', 'pwr', 46, 12, 'r', { from: [30, 12] }),
   ],
   links: [['A+', 'B+'], ['A-', 'B-']],
-  connector: true,
   defaults: { style: 'PP45' },
   props: [{ key: 'style', label: 'Contact size', type: 'select', options: Object.keys(PP_SIZES) }],
   accept: (part) => PP_SIZES[part.props.style] || PP_SIZES.PP45,
@@ -703,7 +835,6 @@ def({
     P('B-', 'Side B −', 'pwr', 56, 14, 'r', { from: [40, 14] }),
   ],
   links: [['A+', 'B+'], ['A-', 'B-']],
-  connector: true,
   accept: () => ({ min: 6, max: 10 }),
   draw: () => `<rect x="-40" y="-30" width="38" height="60" rx="5" fill="#c92a2a" stroke="#7a1414" stroke-width="1.5"/>
 <rect x="2" y="-30" width="38" height="60" rx="5" fill="#c92a2a" stroke="#7a1414" stroke-width="1.5"/>
@@ -730,7 +861,6 @@ function wagoDef(type, name, count) {
     bbox: [-half, -22, half * 2, 66],
     ports,
     links: ports.slice(1).map((p) => ['p1', p.id]),
-    connector: true,
     accept: () => ({ min: 12, max: 24 }),
     draw: () => `<rect x="${-half}" y="-18" width="${half * 2}" height="38" rx="4" fill="#dfe7ee" fill-opacity="0.85" stroke="#8d96a0" stroke-width="1.5"/>
 ${xs.map((x, i) => `<text x="${x}" y="-8" class="pt muted" font-size="8">${i + 1}</text>
@@ -748,14 +878,13 @@ def({
   type: 'canconn',
   name: 'CAN Connector',
   cat: 'connectors',
-  desc: 'A 2-pin crimp connector that joins two CAN wire pairs (yellow CAN-H, green CAN-L), so a device can be unplugged from the chain. SystemCore uses 2-pin Molex SL.',
+  desc: 'A 2-pin crimp connector that joins two CAN wire pairs (yellow CAN-H, green CAN-L), so a device can be unplugged from the chain. SystemCore uses 2-pin Molex SL; the roboRIO uses Weidmüller.',
   bbox: [-40, -14, 80, 28],
   ports: [
     P('A', 'Side A', 'can', -34, 0, 'l', { from: [-20, 0] }),
     P('B', 'Side B', 'can', 34, 0, 'r', { from: [20, 0] }),
   ],
   links: [['A', 'B']],
-  connector: true,
   defaults: { style: 'Molex SL' },
   props: [{ key: 'style', label: 'Connector type', type: 'select', options: CAN_STYLES }],
   autoName: (part) => `CAN ${part.props.style || 'Molex SL'}`,
@@ -768,7 +897,7 @@ def({
   name: 'CAN Terminator',
   cat: 'connectors',
   dark: true,
-  desc: 'A 120Ω resistor across CAN-H and CAN-L. A CAN bus needs one at each end; SystemCore already terminates its end, so put this on the far end if that device isn’t terminated.',
+  desc: 'A 120Ω resistor across CAN-H and CAN-L. A CAN bus needs one at each end; the robot controller already terminates its end, so put this on the far end if that device isn’t terminated.',
   bbox: [-38, -14, 58, 28],
   ports: [P('A', 'CAN', 'can', -32, 0, 'l', { from: [-18, 0] })],
   canTerm: true,
@@ -781,6 +910,41 @@ def({
 for (const d of Object.values(PARTS)) {
   d.portMap = Object.fromEntries(d.ports.map((p) => [p.id, p]));
 }
+
+// Catch common mistakes in part definitions early, with a message that says
+// which part and field is wrong, instead of a confusing failure later.
+function validateParts() {
+  const cats = new Set(CATEGORIES.map((c) => c.id));
+  const kinds = new Set(['pwr', 'can', 'eth', 'usb', 'mot']);
+  const problems = [];
+  for (const d of Object.values(PARTS)) {
+    const bad = (msg) => problems.push(`${d.type}: ${msg}`);
+    const hasPort = (id) => Object.prototype.hasOwnProperty.call(d.portMap, id);
+    if (!cats.has(d.cat)) bad(`cat '${d.cat}' is not one of ${[...cats].join(', ')}`);
+    if (!Array.isArray(d.bbox) || d.bbox.length !== 4) bad('bbox must be [x, y, width, height]');
+    if (typeof d.draw !== 'function') bad('draw must be a function');
+    const ids = new Set();
+    for (const pt of d.ports) {
+      if (ids.has(pt.id)) bad(`port id '${pt.id}' is used twice`);
+      ids.add(pt.id);
+      if (!kinds.has(pt.kind)) bad(`port '${pt.id}' has unknown kind '${pt.kind}'`);
+      if (!DIRS[pt.dir]) bad(`port '${pt.id}' has unknown dir '${pt.dir}' (use u, d, l or r)`);
+    }
+    if (d.power) for (const k of ['plus', 'minus']) if (!hasPort(d.power[k])) bad(`power.${k} '${d.power[k]}' is not a port`);
+    if (d.can) for (const id of d.can.ports) if (!hasPort(id)) bad(`can port '${id}' is not a port`);
+    if (d.controller && !Array.isArray(d.canBus)) bad('controller: true needs a canBus list');
+    for (const id of d.canBus || []) if (!hasPort(id)) bad(`canBus port '${id}' is not a port`);
+    for (const [a, b] of d.links || []) {
+      if (!hasPort(a) || !hasPort(b)) bad(`link [${a}, ${b}] names a missing port`);
+      else if (d.portMap[a].kind !== d.portMap[b].kind) bad(`link [${a}, ${b}] joins different kinds`);
+    }
+    if (d.leds && !d.lights) bad('has leds but no lights() function, so they will always be dark');
+    if (d.lights && !d.leds) bad('has lights() but no leds positions');
+  }
+  for (const p of problems) console.error(`[parts.js] ${p}`);
+  return problems;
+}
+export const PART_PROBLEMS = validateParts();
 
 export function acceptOf(part, port) {
   const d = PARTS[part.type];

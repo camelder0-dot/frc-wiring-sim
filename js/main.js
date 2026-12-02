@@ -1,6 +1,6 @@
 // App startup and toolbar.
 
-import { store, on, setState, loadSaved, undo, redo, changed, emptyState, newDiagram, openDiagram, deleteDiagram, listDiagrams, save } from './state.js';
+import { store, on, loadSaved, undo, redo, changed, emptyState, newDiagram, openDiagram, deleteDiagram, listDiagrams } from './state.js';
 import { initEditor, render, requestRender, fitView, zoomBy, exportPNG } from './editor.js';
 import { initPalette, initInspector, renderInspector, renderProblems, toast, hint, focusName } from './ui.js';
 import { runCheck } from './checker.js';
@@ -39,6 +39,11 @@ function refreshChrome(force = false) {
 }
 
 on((type, detail) => {
+  if (type === 'dropped') {
+    const bits = [detail.parts && `${detail.parts} part${detail.parts === 1 ? '' : 's'}`, detail.wires && `${detail.wires} wire${detail.wires === 1 ? '' : 's'}`].filter(Boolean);
+    toast(`Couldn’t load ${bits.join(' and ')} from this diagram (made with a different version of the app).`);
+    return;
+  }
   if (type === 'change') {
     store.check = runCheck(store.state);
     renderProblems($('problems'), $('problem-badge'));

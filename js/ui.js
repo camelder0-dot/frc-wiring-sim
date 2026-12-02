@@ -10,27 +10,11 @@ import {
 } from './state.js';
 import { partIconSVG } from './render.js';
 import {
-  addAtCenter, rotateSelection, flipSelection, duplicateSelection, boxSelection, centerOn, KIND_NAMES, requestRender,
+  addAtCenter, rotateSelection, flipSelection, duplicateSelection, boxSelection, centerOn, KIND_NAMES, requestRender, partsInBox,
 } from './editor.js';
-import { requiredGauge } from './checker.js';
+import { requiredGauge, DEFAULT_GAUGE } from './checker.js';
 import { openGuide } from './guide.js';
-
-// ---------------------------------------------------------------- tiny DOM helper
-
-export function h(tag, attrs = {}, ...kids) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs || {})) {
-    if (v == null || v === false) continue;
-    if (k === 'class') el.className = v;
-    else if (k === 'html') el.innerHTML = v;
-    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
-    else if (k === 'value') el.value = v;
-    else if (k === 'checked') el.checked = !!v;
-    else el.setAttribute(k, v === true ? '' : v);
-  }
-  for (const c of kids.flat()) if (c != null && c !== false) el.append(c.nodeType ? c : document.createTextNode(String(c)));
-  return el;
-}
+import { h } from './dom.js';
 
 const btn = (label, onclick, cls = '') => h('button', { class: `btn ${cls}`, type: 'button', onclick }, label);
 
@@ -201,14 +185,6 @@ function propControl(part, pr) {
   return null;
 }
 
-// Which guide section explains a problem.
-function guideTopic(msg) {
-  if (/AWG|breaker in|fuse|A circuit|high-current|low-current|usual choice/.test(msg)) return 'gauge';
-  if (/CAN/.test(msg)) return 'can';
-  if (/Ethernet|USB|radio|DS port|RIO/.test(msg)) return 'net';
-  return 'power';
-}
-
 // Message, then "How to fix", then a tap-to-open "Why?" explanation.
 function issueBody(i) {
   return h('div', { class: 'issue-body' },
@@ -216,7 +192,7 @@ function issueBody(i) {
     i.fix ? h('div', { class: 'issue-fix' }, h('b', {}, 'How to fix: '), i.fix) : null,
     i.why ? h('details', { class: 'issue-why', onclick: (e) => e.stopPropagation() },
       h('summary', {}, 'Why?'), h('p', {}, i.why, ' ',
-        h('a', { href: '#', onclick: (e) => { e.preventDefault(); openGuide(guideTopic(i.msg)); } }, 'Read more in the guide'))) : null);
+        h('a', { href: '#', onclick: (e) => { e.preventDefault(); openGuide(i.guide); } }, 'Read more in the guide'))) : null);
 }
 
 function issueList(issues) {
@@ -268,7 +244,7 @@ function wirePanel(w, names) {
   ];
   if (w.kind === 'pwr') {
     const g = h('select', { class: 'text' }, GAUGES.map((x) => h('option', { value: x }, `${x} AWG`)));
-    g.value = String(w.gauge || 18);
+    g.value = String(w.gauge || DEFAULT_GAUGE);
     g.addEventListener('change', () => { checkpoint(); w.gauge = +g.value; changed(); });
     kids.push(field('Wire size', g, 'Smaller number = thicker wire. 40A needs 12 AWG or thicker, 30A needs 14, 20A needs 18. Main power is 6 AWG.'));
     kids.push(h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Color'),
@@ -310,7 +286,7 @@ function wirePanel(w, names) {
 }
 
 function groupPanel(g) {
-  const count = store.state.parts.filter((p) => p.x >= g.x && p.x <= g.x + g.w && p.y >= g.y && p.y <= g.y + g.h).length;
+  const count = partsInBox(g).length;
   return h('div', { class: 'insp' },
     h('div', { class: 'insp-title' }, 'Labeled box'),
     field('Name', textInput(g.name, 'e.g. Swerve motors', (v) => { g.name = v; }, 'name-input')),

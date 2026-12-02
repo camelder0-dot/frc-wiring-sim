@@ -5,7 +5,8 @@ import {
   store, snap, snapshot, pushUndo, checkpoint, changed, select, selectMany, clearSelection,
   partById, groupById, wireAt, newId, createPart, nextCanId, deleteSelection, undo, redo,
 } from './state.js';
-import { partSVG, wireSVG, groupSVG, portPos, partBox, wirePath, wireStrokeSVG, CANVAS_CSS } from './render.js';
+import { partSVG, wireSVG, groupSVG, portPos, partBox, wirePath, wireStrokeSVG, CANVAS_CSS, esc } from './render.js';
+import { DEFAULT_GAUGE } from './checker.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 export const KIND_NAMES = { pwr: 'power', can: 'CAN', eth: 'Ethernet', usb: 'USB', mot: 'motor' };
@@ -127,7 +128,7 @@ function renderOverlay() {
       const color = draft.kind === 'pwr' ? pwrColor
         : draft.kind === 'can' ? (draft.replacing ? [draft.replacing.canH, draft.replacing.canL] : [cc.h, cc.l]) : null;
       const removing = draft.replacing && !(draft.hover && draft.hover.ok) && Math.hypot(draft.x - a.x, draft.y - a.y) > 0;
-      s += `<g class="draft${removing ? ' removing' : ''}">${wireStrokeSVG(draft.kind, wirePath(a, b), color, draft.gauge || 12)}</g>`;
+      s += `<g class="draft${removing ? ' removing' : ''}">${wireStrokeSVG(draft.kind, wirePath(a, b), color, draft.gauge || DEFAULT_GAUGE)}</g>`;
     }
   }
   if (interaction && interaction.type === 'marquee') {
@@ -153,6 +154,12 @@ function toWorld(e) {
 const rectFrom = (a, b) => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) });
 const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 const inside = (pt, r) => pt.x >= r.x && pt.x <= r.x + r.w && pt.y >= r.y && pt.y <= r.y + r.h;
+
+// The parts inside a labeled box: those whose drawn center is within it. Used
+// everywhere a box acts on its contents (move, rotate, flip, the part count).
+export function partsInBox(g) {
+  return store.state.parts.filter((p) => { const b = partBox(p); return inside({ x: b.x + b.w / 2, y: b.y + b.h / 2 }, g); });
+}
 
 export function contentBounds(partIds = null) {
   const boxes = [];
@@ -290,9 +297,7 @@ export function rotateSelection(deg = 90) {
   if (!parts.length && !groups.length) return;
   // A selected box brings the parts inside it along.
   for (const g of groups) {
-    for (const p of store.state.parts) {
-      if (!parts.includes(p) && p.x >= g.x && p.x <= g.x + g.w && p.y >= g.y && p.y <= g.y + g.h) parts.push(p);
-    }
+    for (const p of partsInBox(g)) if (!parts.includes(p)) parts.push(p);
   }
   checkpoint();
   const turn = (p) => { p.rot = (((p.rot || 0) + deg) % 360 + 360) % 360; };
@@ -321,9 +326,7 @@ export function flipSelection() {
   const groups = [...store.sel.groups].map(groupById).filter(Boolean);
   if (!parts.length && !groups.length) return;
   for (const g of groups) {
-    for (const p of store.state.parts) {
-      if (!parts.includes(p) && p.x >= g.x && p.x <= g.x + g.w && p.y >= g.y && p.y <= g.y + g.h) parts.push(p);
-    }
+    for (const p of partsInBox(g)) if (!parts.includes(p)) parts.push(p);
   }
   checkpoint();
   const b = selectionBounds();
@@ -479,7 +482,7 @@ function startWire(partId, portId, pt, e) {
     if (hooks.hint) hooks.hint('Drop on another port to move this wire, or let go on empty space to remove it.');
   } else {
     draft = { from: { part: partId, port: portId }, kind: port.kind, x: pt.x, y: pt.y, click: false, start: [e.clientX, e.clientY] };
-    if (port.kind === 'pwr') draft.gauge = port.lead || 18;
+    if (port.kind === 'pwr') draft.gauge = port.lead || DEFAULT_GAUGE;
   }
   interaction = { type: 'wire' };
   requestRender();
@@ -565,7 +568,7 @@ function onPointerDown(e) {
     if (!additive && !store.sel.groups.has(g.id)) select('groups', g.id, false);
     else if (additive) select('groups', g.id, true);
     const box = { x: g.x, y: g.y, w: g.w, h: g.h };
-    const parts = store.state.parts.filter((p) => { const b = partBox(p); return inside({ x: b.x + b.w / 2, y: b.y + b.h / 2 }, box); });
+    const parts = partsInBox(box);
     const groups = store.state.groups.filter((o) => o !== g && o.x >= box.x && o.y >= box.y && o.x + o.w <= box.x + box.w && o.y + o.h <= box.y + box.h);
     interaction = {
       type: 'move', start: pt, snap: snapshot(), moved: false,
@@ -717,8 +720,11 @@ function onKeyDown(e) {
   const mod = e.ctrlKey || e.metaKey;
   const k = e.key.toLowerCase();
   if (e.code === 'Space') { spaceDown = true; svg.classList.add('panning'); e.preventDefault(); return; }
-  if (mod && k === 'z' && !e.shiftKey) { e.preventDefault(); undo(); return; }
-  if ((mod && k === 'y') || (mod && k === 'z' && e.shiftKey)) { e.preventDefault(); redo(); return; }
+  // Undo/redo mid-drag would swap the state out from under the drag (a grabbed
+  // wire is already removed from the state), so ignore them until it ends.
+  const busy = draft || interaction;
+  if (mod && k === 'z' && !e.shiftKey) { e.preventDefault(); if (!busy) undo(); return; }
+  if ((mod && k === 'y') || (mod && k === 'z' && e.shiftKey)) { e.preventDefault(); if (!busy) redo(); return; }
   if (mod && k === 'd') { e.preventDefault(); duplicateSelection(); return; }
   if (mod && k === 'a') { e.preventDefault(); selectAll(); return; }
   if (mod) return;
@@ -744,7 +750,6 @@ export async function exportPNG(title) {
   const w = b.w + pad * 2;
   const h = b.h + pad * 2 + top;
   const l = buildLayers({ clean: true });
-  const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
   const heading = title ? `<text x="${b.x}" y="${b.y - pad - 10}" style="font:700 28px system-ui,sans-serif;fill:#1f2328">${esc(title)}</text>` : '';
   const src = `<svg xmlns="${NS}" viewBox="${x} ${y} ${w} ${h}" width="${w}" height="${h}"><style>${CANVAS_CSS}</style>`
     + `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#ffffff"/>${heading}${l.groups}${l.wires}${l.parts}</svg>`;

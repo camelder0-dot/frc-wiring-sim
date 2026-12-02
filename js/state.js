@@ -142,6 +142,8 @@ export function deleteDiagram(id) {
 }
 
 // Make a loaded file safe to use: drop unknown parts and broken wires.
+// Parts and wires are matched by part `type` and port `id`, so renaming either
+// in parts.js drops them from old diagrams. setState() warns when that happens.
 export function normalize(raw) {
   const s = { ...emptyState(), ...(raw || {}) };
   s.parts = (Array.isArray(s.parts) ? s.parts : []).filter((p) => p && PARTS[p.type]).map((p) => ({
@@ -177,6 +179,11 @@ export function setState(raw, { keepHistory = false } = {}) {
   store.state = normalize(raw);
   clearSelection(false);
   changed({ reset: true });
+  // Tell the person if anything in the file couldn't be loaded.
+  const count = (x) => (raw && Array.isArray(raw[x]) ? raw[x].length : 0);
+  const lostParts = count('parts') - store.state.parts.length;
+  const lostWires = count('wires') - store.state.wires.length;
+  if (lostParts > 0 || lostWires > 0) emit('dropped', { parts: lostParts, wires: lostWires });
 }
 
 // ---------------------------------------------------------------- ids & parts
@@ -250,10 +257,6 @@ export function selectMany({ parts = [], wires = [], groups = [] }, additive = f
   emit('select');
 }
 
-export function selectionCount() {
-  return store.sel.parts.size + store.sel.wires.size + store.sel.groups.size;
-}
-
 function pruneSelection() {
   const st = store.state;
   for (const id of [...store.sel.parts]) if (!st.parts.some((p) => p.id === id)) store.sel.parts.delete(id);
@@ -261,4 +264,3 @@ function pruneSelection() {
   for (const id of [...store.sel.groups]) if (!st.groups.some((g) => g.id === id)) store.sel.groups.delete(id);
 }
 
-export function notify(type, detail) { emit(type, detail); }

@@ -52,10 +52,12 @@ python -m http.server 5173
 
 then open http://localhost:5173.
 
-## Adding a part
+## Contributing
 
-Parts live in `js/parts.js`. Each one is plain data: a drawing, a list of ports,
-and a few facts the checker uses. Copy a similar part and change it.
+Parts live in `js/parts.js` as plain data, and the wiring rules live in
+`js/checker.js`. Run the tests with `node tests/check.test.mjs` (no install
+needed). See [CONTRIBUTING.md](CONTRIBUTING.md) for how the code fits together,
+how to add a part or a rule, and how to send a fix.
 
 ## License
 
