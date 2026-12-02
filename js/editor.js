@@ -121,7 +121,8 @@ function renderOverlay() {
       const cc = store.state.canColors || {};
       const color = draft.kind === 'pwr' ? (draft.color || 'Red')
         : draft.kind === 'can' ? (draft.replacing ? [draft.replacing.canH, draft.replacing.canL] : [cc.h, cc.l]) : null;
-      s += `<g class="draft">${wireStrokeSVG(draft.kind, wirePath(a, b), color, draft.gauge || 12)}</g>`;
+      const removing = draft.replacing && !(draft.hover && draft.hover.ok) && Math.hypot(draft.x - a.x, draft.y - a.y) > 0;
+      s += `<g class="draft${removing ? ' removing' : ''}">${wireStrokeSVG(draft.kind, wirePath(a, b), color, draft.gauge || 12)}</g>`;
     }
   }
   if (interaction && interaction.type === 'marquee') {
@@ -330,10 +331,11 @@ function rotateHandlesSVG() {
   const x = b.x + b.w + 30 * k;
   const y = b.y + 6 * k;
   const btnSVG = (dy, deg, label, icon) => `<g class="rot-btn" data-deg="${deg}" transform="translate(${x} ${y + (dy + 15) * k}) scale(${k})">`
-    + `<title>${label}</title><circle r="15"/><path d="${icon}"/></g>`;
-  // Arrow icons drawn on a 30px button.
-  const cw = 'M-6 -5 A8 8 0 1 0 6 -1 M6 -9 L6 -1 L-1 -2';
-  const ccw = 'M6 -5 A8 8 0 1 1 -6 -1 M-6 -9 L-6 -1 L1 -2';
+    + `<title>${label}</title><circle r="15"/><path class="arc" d="${icon.arc}"/><path class="head" d="${icon.head}"/></g>`;
+  // Circular arrows on a 30px button: a 270° arc with the arrowhead at its end,
+  // pointing the way it turns (like ↻ and ↺).
+  const cw = { arc: 'M0 -7 A7 7 0 1 1 -7 0', head: 'M-7 -4.5 L-10.8 1 L-3.2 1 Z' };
+  const ccw = { arc: 'M0 -7 A7 7 0 1 0 7 0', head: 'M7 -4.5 L10.8 1 L3.2 1 Z' };
   return `<g class="rot-handles">${btnSVG(0, 90, 'Rotate right (R)', cw)}${btnSVG(36, -90, 'Rotate left (Shift+R)', ccw)}</g>`;
 }
 
@@ -396,6 +398,7 @@ function startWire(partId, portId, pt, e) {
     const other = existing.a.part === partId && existing.a.port === portId ? existing.b : existing.a;
     store.state.wires = store.state.wires.filter((w) => w !== existing);
     draft = { from: { ...other }, kind: existing.kind, x: pt.x, y: pt.y, click: false, replacing: existing, snapBefore, color: existing.color, gauge: existing.gauge, start: [e.clientX, e.clientY] };
+    if (hooks.hint) hooks.hint('Drop on another port to move this wire, or let go on empty space to remove it.');
   } else {
     draft = { from: { part: partId, port: portId }, kind: port.kind, x: pt.x, y: pt.y, click: false, start: [e.clientX, e.clientY] };
     if (port.kind === 'pwr') { draft.color = port.pol === '-' ? 'Black' : 'Red'; draft.gauge = port.lead || 18; }
@@ -578,8 +581,14 @@ function onPointerUp(e) {
         draft.click = true; // click-to-connect: the next click on a port finishes the wire
         if (hooks.hint) hooks.hint('Now click the port to connect to. Esc cancels.');
       }
+    } else if (draft.replacing && !portEl) {
+      // Pulled a wire end off its terminal and let go in empty space: remove the wire.
+      pushUndo(draft.snapBefore);
+      draft = null;
+      clearSelection(false);
+      changed();
+      if (hooks.toast) hooks.toast('Wire removed. Ctrl+Z brings it back.');
     } else {
-      if (draft.replacing && hooks.toast) hooks.toast('Drop the wire end on a port to move it. Nothing changed.');
       cancelDraft();
     }
     requestRender();
@@ -595,8 +604,10 @@ function onPointerUp(e) {
     const wires = store.state.wires.filter((w) => ps.has(w.a.part) && ps.has(w.b.part)).map((w) => w.id);
     const groups = store.state.groups.filter((g) => g.x >= r.x && g.y >= r.y && g.x + g.w <= r.x + r.w && g.y + g.h <= r.y + r.h).map((g) => g.id);
     selectMany({ parts, wires, groups }, true);
-    requestRender();
   }
+  // Redraw on every release: the rotate buttons are hidden while dragging and
+  // must come back even when a click didn't move anything.
+  requestRender();
 }
 
 function onWheel(e) {

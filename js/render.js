@@ -225,8 +225,11 @@ export const CANVAS_CSS = `
 .group.selected .g-edge{stroke-width:3.5;stroke-dasharray:none}
 .rot-btn{cursor:pointer}
 .rot-btn circle{fill:#fff;stroke:#339af0;stroke-width:2;filter:drop-shadow(0 1px 2px #0003)}
-.rot-btn path{fill:none;stroke:#1c7ed6;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
-.rot-btn:hover circle{fill:#1c7ed6}.rot-btn:hover path{stroke:#fff}
+.rot-btn path{pointer-events:none}
+.rot-btn .arc{fill:none;stroke:#1c7ed6;stroke-width:2.4;stroke-linecap:round}
+.rot-btn .head{fill:#1c7ed6;stroke:#1c7ed6;stroke-width:1;stroke-linejoin:round}
+.rot-btn:hover circle{fill:#1c7ed6}.rot-btn:hover .arc{stroke:#fff}.rot-btn:hover .head{fill:#fff;stroke:#fff}
+.draft.removing{opacity:.35}
 .marquee{fill:#339af01a;stroke:#339af0;stroke-width:1.5;stroke-dasharray:5 4;pointer-events:none}
 .led{stroke:#000;stroke-width:1}
 .led-off{fill:#3a3d42}
