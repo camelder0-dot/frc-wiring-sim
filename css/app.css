@@ -21,9 +21,20 @@
 }
 
 * { box-sizing: border-box; }
-html, body { height: 100%; margin: 0; }
-body { display: flex; flex-direction: column; background: var(--bg); font-size: 14px; overflow: hidden; height: 100dvh; }
+html, body { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
+/* The page itself never scrolls; only the panels inside it do. position: fixed
+   stops phones (iPhones especially) from dragging or rubber-banding the whole
+   page when a swipe starts on something that doesn't scroll, like the top bar.
+   pan-x pan-y turns off pinch-zooming the page; the canvas has its own zoom. */
+body {
+  position: fixed; inset: 0; display: flex; flex-direction: column; height: 100dvh;
+  background: var(--bg); font-size: 14px; touch-action: pan-x pan-y;
+}
 button { font: inherit; color: inherit; touch-action: manipulation; }
+/* Swipes on the bars do nothing, and a scrolled-to-the-end panel doesn't pass
+   the scroll on to the page. */
+.topbar > :not(.tb-more), .tabbar, .zoom, .hint { touch-action: none; }
+.pal-list, .inspector, .problems, .tb-more, .dm-menu, .g-nav, .g-content { overscroll-behavior: contain; }
 
 /* ---------------------------------------------------------------- top bar */
 
@@ -122,6 +133,10 @@ button { font: inherit; color: inherit; touch-action: manipulation; }
 }
 .zoom button { border: 0; background: transparent; border-radius: 5px; padding: 3px 9px; cursor: pointer; font-weight: 600; }
 .zoom button:hover { background: #f1f3f5; }
+.zoom .zoom-full { display: none; padding: 3px 6px; }
+.zoom-full svg { width: 18px; height: 18px; display: block; }
+.zoom-full .i-exit, body.full .zoom-full .i-enter { display: none; }
+body.full .zoom-full .i-exit { display: block; }
 #zoom-level { min-width: 44px; text-align: center; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .hint {
   position: absolute; left: 0; right: 0; bottom: 0; padding: 6px 12px; font-size: 12px; color: #495057;
@@ -228,7 +243,9 @@ kbd { font: 600 11px ui-monospace, Menlo, Consolas, monospace; background: #f1f3
 .g-defs dt { font-weight: 700; margin-top: 6px; }
 .g-defs dd { margin: 2px 0 0 14px; }
 @media (max-width: 640px) {
-  .guide { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; }
+  /* Full screen; only the section list and the text scroll, never the dialog. */
+  .guide { inset: 0; width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; border-radius: 0; overflow: hidden; }
+  .g-content { flex: 1; min-height: 0; }
   .g-head { padding-top: max(12px, env(safe-area-inset-top)); }
   .g-close { font-size: 28px; padding: 0 4px; }
   .g-body { flex-direction: column; }
@@ -326,6 +343,12 @@ kbd { font: 600 11px ui-monospace, Menlo, Consolas, monospace; background: #f1f3
     font: 700 11px/18px system-ui, sans-serif; font-style: normal; text-align: center; color: #fff; background: var(--danger);
   }
   .tab-count.warn { background: var(--warn); }
+
+  /* Full screen (the button in the zoom bar): only the canvas, its zoom bar and hint. */
+  .zoom .zoom-full { display: grid; place-items: center; }
+  .zoom button { padding: 5px 11px; }
+  body.full .topbar, body.full .tabbar, body.full .palette, body.full .sidebar { display: none; }
+  body.full { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
 
   /* 16px text stops iPhones from zooming the page when a field is tapped. */
   .search, .text, .breaker { font-size: 16px; }

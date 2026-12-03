@@ -35,8 +35,9 @@ our own team, then opened it up for everyone.
 - Status lights that follow each manufacturer's real light codes (hover a light to read it)
 - Several diagrams saved in your browser (**My diagrams**), plus save/open files,
   share links, and PNG export
-- Works on phones and tablets: pinch to zoom, tap a port and then another to wire,
-  and open the parts, details and wiring check from the tabs at the bottom
+- Works on phones and tablets: pinch to zoom, drag anywhere (even across wires) to
+  pan, tap a port and then another to wire, a full-screen button, and the parts,
+  details and wiring check in tabs at the bottom
 
 Wire sizes and breaker rules follow the 2026 game manual. Use the roboRIO 2.0 for
 2026 robots; SystemCore is the 2027 controller and still preview hardware, so its

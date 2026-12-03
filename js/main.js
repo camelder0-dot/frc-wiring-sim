@@ -79,17 +79,30 @@ $('tb-more').addEventListener('click', (e) => {
 document.addEventListener('pointerdown', (e) => { if (topbar.classList.contains('menu-open') && !topbar.contains(e.target)) setMenu(false); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && topbar.classList.contains('menu-open')) setMenu(false); });
 
+// Opening a panel resizes the canvas; shift the view so whatever was in the
+// middle of the canvas stays in the middle. With `still`, the drawing instead
+// stays exactly where it was on screen (used for full screen, where the canvas
+// grows on every side).
+function keepCentered(change, still = false) {
+  const before = $('canvas').getBoundingClientRect();
+  change();
+  const after = $('canvas').getBoundingClientRect();
+  if (still) {
+    store.view.x += before.left - after.left;
+    store.view.y += before.top - after.top;
+  } else {
+    store.view.x += (after.width - before.width) / 2;
+    store.view.y += (after.height - before.height) / 2;
+  }
+  requestRender();
+}
+
 const tabs = [...document.querySelectorAll('.tabbar .tab')];
 function setSheet(name) {
-  const before = $('canvas').getBoundingClientRect();
-  if (name) document.body.dataset.sheet = name; else delete document.body.dataset.sheet;
-  for (const t of tabs) t.setAttribute('aria-pressed', String(t.dataset.sheet === name));
-  // The panel takes room from the canvas; shift the view so whatever was in the
-  // middle of the canvas stays in the middle.
-  const after = $('canvas').getBoundingClientRect();
-  store.view.x += (after.width - before.width) / 2;
-  store.view.y += (after.height - before.height) / 2;
-  requestRender();
+  keepCentered(() => {
+    if (name) document.body.dataset.sheet = name; else delete document.body.dataset.sheet;
+    for (const t of tabs) t.setAttribute('aria-pressed', String(t.dataset.sheet === name));
+  });
 }
 // Tapping the open tab again closes its panel.
 for (const t of tabs) t.addEventListener('click', () => setSheet(document.body.dataset.sheet === t.dataset.sheet ? null : t.dataset.sheet));
@@ -105,10 +118,30 @@ function closeSheetFirst(selector) {
 }
 $('palette').addEventListener('click', closeSheetFirst('.pal-item'), true);
 $('problems').addEventListener('click', closeSheetFirst('li.clickable'), true);
+// Full screen hides the top bar and tabs (the canvas gets the whole page), and
+// also asks the browser for real full screen where it allows it (Android does;
+// iPhones don't, and just get the hidden bars).
+function setFull(on) {
+  if (on === document.body.classList.contains('full')) return;
+  if (on) { setMenu(false); setSheet(null); }
+  keepCentered(() => document.body.classList.toggle('full', on), true);
+  $('btn-full').setAttribute('aria-pressed', String(on));
+  $('btn-full').title = on ? 'Exit full screen' : 'Full screen';
+  $('btn-full').setAttribute('aria-label', $('btn-full').title);
+  const el = document.documentElement;
+  try {
+    if (on && el.requestFullscreen && !document.fullscreenElement) el.requestFullscreen().catch(() => {});
+    if (!on && document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
+  } catch { /* not allowed here; the hidden bars are enough */ }
+}
+$('btn-full').addEventListener('click', () => setFull(!document.body.classList.contains('full')));
+// Leaving the browser's full screen (the Back button on Android) shows the bars again.
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) setFull(false); });
+
 // Leaving the phone layout (rotating a tablet, resizing a window) closes any
-// panel, and once the window is wide enough for the full top bar the menu closes.
-// The widths match the @media rules in app.css.
-matchMedia('(max-width: 900px)').addEventListener('change', (e) => { if (!e.matches) setSheet(null); });
+// panel and full screen, and once the window is wide enough for the full top
+// bar the menu closes. The widths match the @media rules in app.css.
+matchMedia('(max-width: 900px)').addEventListener('change', (e) => { if (!e.matches) { setSheet(null); setFull(false); } });
 matchMedia('(max-width: 1320px)').addEventListener('change', (e) => { if (!e.matches) setMenu(false); });
 
 function refreshTabs() {

@@ -598,7 +598,14 @@ function onPointerDown(e) {
   const additive = e.shiftKey || e.ctrlKey || e.metaKey;
 
   const wireEl = t.closest('.wire');
-  if (wireEl) { select('wires', wireEl.dataset.wid, additive); interaction = { type: 'none' }; return; }
+  if (wireEl) {
+    // Wires cover a lot of a phone screen, so dragging across one pans like empty
+    // space does; a tap or click selects it. (Its ends are ports: grabbing one of
+    // those moves the wire, handled above.)
+    startPan(e, false);
+    interaction.tapWire = { id: wireEl.dataset.wid, additive };
+    return;
+  }
 
   const rz = t.closest('.g-resize');
   if (rz) {
@@ -756,7 +763,7 @@ function onPointerUp(e) {
         draft.click = true; // click-to-connect: the next click on a port finishes the wire
         if (hooks.hint) hooks.hint(wasTouch ? 'Now tap the port to connect to. Drag to pan there; tap empty space to cancel.' : 'Now click the port to connect to. Esc cancels.');
       }
-    } else if (draft.replacing && !portEl) {
+    } else if (draft.replacing && !port) {
       // Pulled a wire end off its terminal and let go in empty space: remove the wire.
       pushUndo(draft.snapBefore);
       draft = null;
@@ -771,8 +778,11 @@ function onPointerUp(e) {
     return;
   }
   if (!it) return;
+  // A tap isn't a pan: undo the few pixels a finger wobbled.
+  if (it.type === 'pan' && !it.moved) { store.view.x = it.vx; store.view.y = it.vy; }
   if (it.type === 'pan' && !it.moved && it.clearOnClick) clearSelection();
   if (it.type === 'pan' && !it.moved && it.cancelDraftOnTap) cancelDraft();
+  if (it.type === 'pan' && !it.moved && it.tapWire) select('wires', it.tapWire.id, it.tapWire.additive);
   if (it.type === 'move' && !it.moved && it.led && e.pointerType !== 'mouse' && hooks.toast) hooks.toast(it.led);
   if ((it.type === 'move' || it.type === 'gresize') && it.moved) { pushUndo(it.snap); changed(); }
   if (it.type === 'marquee') {
