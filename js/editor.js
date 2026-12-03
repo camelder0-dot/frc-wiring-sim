@@ -17,6 +17,8 @@ let draft = null;
 let spaceDown = false;
 let renderQueued = false;
 let placeCount = 0;
+const touches = new Map(); // pointerId -> { x, y } for each finger on the canvas, for pinch zoom
+let slop = 3;
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
@@ -45,7 +47,9 @@ export function initEditor(svgEl, h = {}) {
   svg.addEventListener('wheel', onWheel, { passive: false });
   svg.addEventListener('dblclick', onDoubleClick);
   svg.addEventListener('pointerover', onHover);
-  svg.addEventListener('pointerleave', () => hooks.hint && hooks.hint(null));
+  // Keep the wiring instructions up while a wire is being drawn (a finger
+  // "leaves" the canvas every time it lifts).
+  svg.addEventListener('pointerleave', () => { if (!draft && hooks.hint) hooks.hint(null); });
   svg.addEventListener('dragover', (e) => {
     if (e.dataTransfer.types.includes('text/x-frc-part')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; }
   });
@@ -149,6 +153,31 @@ function toWorld(e) {
   const r = svg.getBoundingClientRect();
   const v = store.view;
   return { x: (e.clientX - r.left - v.x) / v.z, y: (e.clientY - r.top - v.y) / v.z };
+}
+
+// A finger is much less precise than a mouse and covers what it touches, so on
+// touch screens a port counts as hit from a little further away (in world units;
+// a port's own hit circle is 11). The nearest port wins, so neighbors never clash.
+const TOUCH_PORT_REACH = 18;
+
+// The port under a pointer event, as { part, port }, or null.
+function portAt(e, target = null) {
+  const el = target || document.elementFromPoint(e.clientX, e.clientY);
+  const portEl = el && el.closest && el.closest('.port');
+  if (portEl) return { part: portEl.dataset.part, port: portEl.dataset.port };
+  if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return null;
+  if (el && el.closest && el.closest('.led, .rot-btn')) return null; // a tap on a light reads it instead
+  const pt = toWorld(e);
+  let best = null;
+  let bestD = TOUCH_PORT_REACH;
+  for (const p of store.state.parts) {
+    for (const port of PARTS[p.type].ports) {
+      const q = portPos(p, port.id);
+      const d = Math.hypot(q.x - pt.x, q.y - pt.y);
+      if (d < bestD) { bestD = d; best = { part: p.id, port: port.id }; }
+    }
+  }
+  return best;
 }
 
 const rectFrom = (a, b) => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) });
@@ -496,6 +525,7 @@ export function cancelDraft() {
   if (!draft) return;
   restoreDraft();
   draft = null;
+  if (hooks.hint) hooks.hint(null);
   requestRender();
 }
 
@@ -525,6 +555,7 @@ function finishWire(partId, portId) {
   store.state.wires.push(w);
   colorUnsetWires();
   draft = null;
+  if (hooks.hint) hooks.hint(null);
   select('wires', w.id);
   changed();
 }
@@ -532,23 +563,38 @@ function finishWire(partId, portId) {
 // ---------------------------------------------------------------- pointer handling
 
 function onPointerDown(e) {
+  if (e.pointerType === 'touch') {
+    // The first finger of a new gesture: forget any finger whose lift we missed,
+    // so a stale entry can't turn this tap into a pinch.
+    if (e.isPrimary) {
+      touches.clear();
+      if (interaction && (interaction.type === 'pinch' || interaction.type === 'none')) interaction = null;
+    }
+    if (touches.size >= 2) return; // a third finger is ignored
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (touches.size === 2) { svg.setPointerCapture(e.pointerId); startPinch(); return; }
+  }
+  // How far (screen px) a press can wander and still count as a tap, not a drag.
+  slop = e.pointerType === 'touch' ? 8 : 3;
   const pt = toWorld(e);
   const t = e.target;
   if (e.button === 1 || e.button === 2 || spaceDown) { startPan(e, false); return; }
   if (e.button !== 0) return;
-  const portEl = t.closest && t.closest('.port');
+  const rotBtn = t.closest && t.closest('.rot-btn');
+  const port = rotBtn ? null : portAt(e, t);
 
   if (draft && draft.click) {
-    if (portEl) finishWire(portEl.dataset.part, portEl.dataset.port);
+    if (port) finishWire(port.part, port.port);
+    // On a touch screen, dragging lets you pan to find the other port; a plain tap cancels.
+    else if (e.pointerType === 'touch') { startPan(e, false); interaction.cancelDraftOnTap = true; }
     else cancelDraft();
     return;
   }
 
-  const rotBtn = t.closest && t.closest('.rot-btn');
   if (rotBtn) { e.stopPropagation(); if (rotBtn.dataset.flip) flipSelection(); else rotateSelection(+rotBtn.dataset.deg); return; }
 
   svg.setPointerCapture(e.pointerId);
-  if (portEl) { startWire(portEl.dataset.part, portEl.dataset.port, pt, e); return; }
+  if (port) { startWire(port.part, port.port, pt, e); return; }
   const additive = e.shiftKey || e.ctrlKey || e.metaKey;
 
   const wireEl = t.closest('.wire');
@@ -585,8 +631,10 @@ function onPointerDown(e) {
       select('parts', id, true);
       if (!store.sel.parts.has(id)) { interaction = { type: 'none' }; return; }
     } else if (!store.sel.parts.has(id)) select('parts', id, false);
+    // Status lights explain themselves on hover; a tap on one shows the same text.
+    const ledTitle = t.closest('.led') && t.closest('.led').querySelector('title');
     interaction = {
-      type: 'move', start: pt, snap: snapshot(), moved: false,
+      type: 'move', start: pt, snap: snapshot(), moved: false, led: ledTitle ? ledTitle.textContent : null,
       parts: [...store.sel.parts].map((pid) => partById(pid)).filter(Boolean).map((p) => ({ p, x: p.x, y: p.y })),
       groups: [...store.sel.groups].map((gid) => groupById(gid)).filter(Boolean).map((g) => ({ g, x: g.x, y: g.y })),
     };
@@ -603,16 +651,53 @@ function startPan(e, clearOnClick) {
   svg.classList.add('panning');
 }
 
+// Two fingers on the canvas: zoom around the point between them and pan with it.
+// Whatever the first finger had started is undone, so a pinch never leaves a
+// half-moved part or a stray wire behind.
+function startPinch() {
+  const it = interaction;
+  if (draft && !draft.click) cancelDraft();
+  if (it && it.type === 'move' && it.moved) {
+    for (const o of it.parts) { o.p.x = o.x; o.p.y = o.y; }
+    for (const o of it.groups) { o.g.x = o.x; o.g.y = o.y; }
+  }
+  if (it && it.type === 'gresize' && it.moved) { it.g.w = it.w; it.g.h = it.h; }
+  const [a, b] = [...touches.values()];
+  const r = svg.getBoundingClientRect();
+  interaction = {
+    type: 'pinch', view: { ...store.view },
+    d: Math.hypot(a.x - b.x, a.y - b.y) || 1,
+    mx: (a.x + b.x) / 2 - r.left, my: (a.y + b.y) / 2 - r.top,
+  };
+  svg.classList.remove('panning');
+  requestRender();
+}
+
+function movePinch() {
+  const [a, b] = [...touches.values()];
+  if (!b) return;
+  const it = interaction;
+  const v0 = it.view;
+  const r = svg.getBoundingClientRect();
+  const z = clamp(v0.z * Math.hypot(a.x - b.x, a.y - b.y) / it.d, 0.1, 3);
+  const wx = (it.mx - v0.x) / v0.z;
+  const wy = (it.my - v0.y) / v0.z;
+  store.view.x = (a.x + b.x) / 2 - r.left - wx * z;
+  store.view.y = (a.y + b.y) / 2 - r.top - wy * z;
+  store.view.z = z;
+  requestRender();
+  if (hooks.onZoom) hooks.onZoom(z);
+}
+
 function onPointerMove(e) {
+  if (touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (interaction && interaction.type === 'pinch') { movePinch(); return; }
   const pt = toWorld(e);
-  if (draft) {
+  // While panning or after a pinch the wire being drawn stays where it was.
+  if (draft && !(interaction && (interaction.type === 'pan' || interaction.type === 'none'))) {
     draft.x = pt.x; draft.y = pt.y;
-    const el = document.elementFromPoint(e.clientX, e.clientY);
-    const portEl = el && el.closest && el.closest('.port');
-    if (portEl) {
-      const c = canConnect(portEl.dataset.part, portEl.dataset.port);
-      draft.hover = { part: portEl.dataset.part, port: portEl.dataset.port, ok: c.ok };
-    } else draft.hover = null;
+    const port = portAt(e);
+    draft.hover = port ? { ...port, ok: canConnect(port.part, port.port).ok } : null;
     requestRender();
   }
   if (!interaction) return;
@@ -620,14 +705,14 @@ function onPointerMove(e) {
   if (it.type === 'pan') {
     const dx = e.clientX - it.sx;
     const dy = e.clientY - it.sy;
-    if (Math.hypot(dx, dy) > 3) it.moved = true;
+    if (Math.hypot(dx, dy) > slop) it.moved = true;
     store.view.x = it.vx + dx;
     store.view.y = it.vy + dy;
     requestRender();
   } else if (it.type === 'move') {
     const dx = pt.x - it.start.x;
     const dy = pt.y - it.start.y;
-    if (!it.moved && Math.hypot(dx, dy) * store.view.z < 3) return;
+    if (!it.moved && Math.hypot(dx, dy) * store.view.z < slop) return;
     it.moved = true;
     for (const o of it.parts) { o.p.x = snap(o.x + dx); o.p.y = snap(o.y + dy); }
     for (const o of it.groups) { o.g.x = snap(o.x + dx); o.g.y = snap(o.y + dy); }
@@ -644,15 +729,23 @@ function onPointerMove(e) {
 }
 
 function onPointerUp(e) {
+  const wasTouch = touches.delete(e.pointerId);
+  if (e.pointerType === 'touch' && !wasTouch) return; // a finger we ignored
+  if (interaction && interaction.type === 'pinch') {
+    // Lifting one finger ends the pinch; the other one does nothing until it lifts too.
+    interaction = touches.size ? { type: 'none' } : null;
+    requestRender();
+    return;
+  }
   const it = interaction;
   interaction = null;
   svg.classList.remove('panning');
   if (draft && it && it.type === 'wire') {
-    const moved = Math.hypot(e.clientX - draft.start[0], e.clientY - draft.start[1]) > 4;
-    const el = document.elementFromPoint(e.clientX, e.clientY);
-    const portEl = el && el.closest && el.closest('.port');
-    const samePort = portEl && portEl.dataset.part === draft.from.part && portEl.dataset.port === draft.from.port;
-    if (portEl && !samePort && (moved || !draft.replacing)) finishWire(portEl.dataset.part, portEl.dataset.port);
+    // Touch screens need a bigger wiggle allowance before a tap counts as a drag.
+    const moved = Math.hypot(e.clientX - draft.start[0], e.clientY - draft.start[1]) > (wasTouch ? 10 : 4);
+    const port = portAt(e);
+    const samePort = port && port.part === draft.from.part && port.port === draft.from.port;
+    if (port && !samePort && (moved || !draft.replacing)) finishWire(port.part, port.port);
     else if (!moved) {
       if (draft.replacing) {
         const w = draft.replacing;
@@ -661,7 +754,7 @@ function onPointerUp(e) {
         select('wires', w.id);
       } else {
         draft.click = true; // click-to-connect: the next click on a port finishes the wire
-        if (hooks.hint) hooks.hint('Now click the port to connect to. Esc cancels.');
+        if (hooks.hint) hooks.hint(wasTouch ? 'Now tap the port to connect to. Drag to pan there; tap empty space to cancel.' : 'Now click the port to connect to. Esc cancels.');
       }
     } else if (draft.replacing && !portEl) {
       // Pulled a wire end off its terminal and let go in empty space: remove the wire.
@@ -669,15 +762,18 @@ function onPointerUp(e) {
       draft = null;
       clearSelection(false);
       changed();
-      if (hooks.toast) hooks.toast('Wire removed. Ctrl+Z brings it back.');
+      if (hooks.toast) hooks.toast('Wire removed. Undo brings it back.');
     } else {
       cancelDraft();
     }
+    if (!draft && hooks.hint) hooks.hint(null);
     requestRender();
     return;
   }
   if (!it) return;
   if (it.type === 'pan' && !it.moved && it.clearOnClick) clearSelection();
+  if (it.type === 'pan' && !it.moved && it.cancelDraftOnTap) cancelDraft();
+  if (it.type === 'move' && !it.moved && it.led && e.pointerType !== 'mouse' && hooks.toast) hooks.toast(it.led);
   if ((it.type === 'move' || it.type === 'gresize') && it.moved) { pushUndo(it.snap); changed(); }
   if (it.type === 'marquee') {
     const r = rectFrom(it.start, it.cur);

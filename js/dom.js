@@ -19,3 +19,12 @@ export function h(tag, attrs = {}, ...kids) {
   for (const c of kids.flat()) if (c != null && c !== false) el.append(c.nodeType ? c : document.createTextNode(String(c)));
   return el;
 }
+
+// True on phones and tablets (the main pointer is a finger), for wording like
+// "tap" vs "click" and for hiding keyboard shortcuts.
+export const isTouch = () => matchMedia('(pointer: coarse)').matches;
+
+// True when the window is narrow enough for the phone layout: parts, details and
+// the wiring check become panels you open from the tab bar at the bottom.
+// Keep the width in sync with the @media rule in css/app.css.
+export const isPhoneLayout = () => matchMedia('(max-width: 900px)').matches;

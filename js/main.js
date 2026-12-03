@@ -7,6 +7,7 @@ import { runCheck } from './checker.js';
 import { buildExample } from './example.js';
 import { openGuide } from './guide.js';
 import { encodeState, decodeState } from './share.js';
+import { isPhoneLayout } from './dom.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -47,11 +48,77 @@ on((type, detail) => {
   if (type === 'change') {
     store.check = runCheck(store.state);
     renderProblems($('problems'), $('problem-badge'));
+    refreshTabs();
   }
+  const s = store.sel;
+  $('tab-sel-dot').hidden = !(s.parts.size || s.wires.size || s.groups.size);
   if (!(type === 'change' && detail.source === 'inspector')) renderInspector({ onExample: loadExample });
   refreshChrome(type === 'change' && !!detail.reset);
   requestRender();
 });
+
+// ---------------------------------------------------------------- phone layout
+//
+// Below 1320px wide the file buttons live in the ☰ menu. Below 900px the parts
+// list, details and wiring check also open one at a time under the canvas from
+// the tab bar; body[data-sheet] names the open one. (See the @media rules in app.css.)
+
+const topbar = document.querySelector('.topbar');
+function setMenu(open) {
+  topbar.classList.toggle('menu-open', open);
+  $('btn-menu').setAttribute('aria-expanded', String(open));
+  if (!open) closeMenu();
+}
+$('btn-menu').addEventListener('click', () => setMenu(!topbar.classList.contains('menu-open')));
+// Any command in the menu closes it, except opening My diagrams (a list inside
+// the menu) and the two-step delete in that list.
+$('tb-more').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (b && b.id !== 'btn-diagrams' && !b.classList.contains('dm-del') && topbar.classList.contains('menu-open')) setMenu(false);
+});
+document.addEventListener('pointerdown', (e) => { if (topbar.classList.contains('menu-open') && !topbar.contains(e.target)) setMenu(false); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && topbar.classList.contains('menu-open')) setMenu(false); });
+
+const tabs = [...document.querySelectorAll('.tabbar .tab')];
+function setSheet(name) {
+  const before = $('canvas').getBoundingClientRect();
+  if (name) document.body.dataset.sheet = name; else delete document.body.dataset.sheet;
+  for (const t of tabs) t.setAttribute('aria-pressed', String(t.dataset.sheet === name));
+  // The panel takes room from the canvas; shift the view so whatever was in the
+  // middle of the canvas stays in the middle.
+  const after = $('canvas').getBoundingClientRect();
+  store.view.x += (after.width - before.width) / 2;
+  store.view.y += (after.height - before.height) / 2;
+  requestRender();
+}
+// Tapping the open tab again closes its panel.
+for (const t of tabs) t.addEventListener('click', () => setSheet(document.body.dataset.sheet === t.dataset.sheet ? null : t.dataset.sheet));
+
+// Adding a part or jumping to a problem should show the canvas, so close the
+// panel first. This runs in the capture phase, before ui.js handles the tap, so
+// the canvas already has its full size when the view is centered.
+function closeSheetFirst(selector) {
+  return (e) => {
+    if (!isPhoneLayout() || e.target.closest('details')) return;
+    if (e.target.closest(selector)) setSheet(null);
+  };
+}
+$('palette').addEventListener('click', closeSheetFirst('.pal-item'), true);
+$('problems').addEventListener('click', closeSheetFirst('li.clickable'), true);
+// Leaving the phone layout (rotating a tablet, resizing a window) closes any
+// panel, and once the window is wide enough for the full top bar the menu closes.
+// The widths match the @media rules in app.css.
+matchMedia('(max-width: 900px)').addEventListener('change', (e) => { if (!e.matches) setSheet(null); });
+matchMedia('(max-width: 1320px)').addEventListener('change', (e) => { if (!e.matches) setMenu(false); });
+
+function refreshTabs() {
+  const c = $('tab-check-count');
+  const { error, warn } = store.check ? store.check.counts : { error: 0, warn: 0 };
+  c.hidden = !(error || warn);
+  c.textContent = String(error || warn);
+  c.classList.toggle('warn', !error);
+  c.title = error ? `${error} error${error === 1 ? '' : 's'}` : `${warn} warning${warn === 1 ? '' : 's'}`;
+}
 
 // ---------------------------------------------------------------- toolbar
 

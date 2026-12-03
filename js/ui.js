@@ -14,7 +14,7 @@ import {
 } from './editor.js';
 import { requiredGauge, DEFAULT_GAUGE } from './checker.js';
 import { openGuide } from './guide.js';
-import { h } from './dom.js';
+import { h, isTouch, isPhoneLayout } from './dom.js';
 
 const btn = (label, onclick, cls = '') => h('button', { class: `btn ${cls}`, type: 'button', onclick }, label);
 
@@ -29,11 +29,13 @@ export function toast(msg) {
   toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
 }
 
-const DEFAULT_HINT = 'Drag from a port to another port to wire it · Drag empty space to pan · Scroll to zoom · Shift-drag to select several';
+const defaultHint = () => (isTouch()
+  ? 'Drag port to port to wire · Drag to pan · Pinch to zoom'
+  : 'Drag from a port to another port to wire it · Drag empty space to pan · Scroll to zoom · Shift-drag to select several');
 
 export function hint(info) {
   const el = document.getElementById('hint');
-  if (!info) { el.textContent = DEFAULT_HINT; return; }
+  if (!info) { el.textContent = defaultHint(); return; }
   if (typeof info === 'string') { el.textContent = info; return; }
   const part = partById(info.part);
   if (!part) return;
@@ -321,14 +323,21 @@ function multiPanel() {
 
 function emptyPanel(onExample) {
   const n = store.state.parts.length;
+  const touch = isTouch();
   return h('div', { class: 'insp' },
     h('div', { class: 'insp-title' }, n ? 'Nothing selected' : 'Start your robot'),
     h('p', { class: 'desc' }, n
-      ? 'Click a part, wire or box to see its details. Name parts (like “FL Drive”) and group them with labeled boxes.'
-      : 'Drag parts in from the left, then wire them up port to port. Or start from the example swerve robot.'),
+      ? `${touch ? 'Tap' : 'Click'} a part, wire or box to see its details. Name parts (like “FL Drive”) and group them with labeled boxes.`
+      : `${isPhoneLayout() ? 'Add parts from the Parts tab' : 'Drag parts in from the left'}, then wire them up port to port. Or start from the example swerve robot.`),
     n ? null : h('div', { class: 'row-btns' }, btn('Load example robot', onExample, 'primary')),
-    h('h4', {}, 'Shortcuts'),
-    h('ul', { class: 'keys' },
+    touch ? h('h4', {}, 'Touch controls') : null,
+    touch ? h('ul', { class: 'keys' },
+      h('li', {}, 'Tap a part to select it, then drag to move it.'),
+      h('li', {}, 'Drag from one port to another to wire them, or tap one port and then the other.'),
+      h('li', {}, 'Drag empty space to pan. Pinch to zoom.'),
+      h('li', {}, 'With the power on, tap a status light to read it.')) : null,
+    touch ? null : h('h4', {}, 'Shortcuts'),
+    touch ? null : h('ul', { class: 'keys' },
       h('li', {}, h('kbd', {}, 'R'), 'Rotate'),
       h('li', {}, h('kbd', {}, 'M'), 'Flip (swap + and − sides)'),
       h('li', {}, h('kbd', {}, 'Del'), 'Delete'),
@@ -368,7 +377,7 @@ export function renderProblems(root, badge) {
   badge.textContent = error ? `${error} error${error === 1 ? '' : 's'}${warn ? ` · ${warn} warning${warn === 1 ? '' : 's'}` : ''}` : warn ? `${warn} warning${warn === 1 ? '' : 's'}` : 'All good';
   badge.className = `badge ${error ? 'bad' : warn ? 'warn' : 'good'}`;
   if (!store.state.parts.length) { root.replaceChildren(h('p', { class: 'muted pad' }, 'Add some parts to start checking.')); return; }
-  if (!chk.issues.length) { root.replaceChildren(h('p', { class: 'all-good' }, store.powerOn ? '✓ No problems found. Hover any status light to see what it means.' : '✓ No problems found. Turn the power on to see the status lights.')); return; }
+  if (!chk.issues.length) { root.replaceChildren(h('p', { class: 'all-good' }, store.powerOn ? `✓ No problems found. ${isTouch() ? 'Tap' : 'Hover'} any status light to see what it means.` : '✓ No problems found. Turn the power on to see the status lights.')); return; }
   root.replaceChildren(h('ul', { class: 'issues' }, chk.issues.map((i) => h('li', {
     class: `sev-${i.sev}${i.parts.length || i.wires.length ? ' clickable' : ''}`,
     onclick: () => {

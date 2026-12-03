@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>FRC Wiring Sim</title>
   <meta name="description" content="Lay out and check FRC robot wiring in your browser: Krakens, roboRIO 2.0, SystemCore, the VH-109 radio, the CTRE PDP 2.0 and REV PDH, CAN, and more. Built by FRC Team 4982, Olympus Robotics.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232357d9'/%3E%3Cpath d='M18 4 8 18h7l-2 10 10-14h-7z' fill='%23fff'/%3E%3C/svg%3E">
@@ -22,21 +22,26 @@
       </span>
     </div>
     <span class="tb-sep" aria-hidden="true"></span>
-    <input id="robot-name" class="robot-name" type="text" placeholder="Untitled robot" maxlength="60" aria-label="Robot name">
-    <nav class="tb-group" aria-label="File">
-      <span class="dm-wrap">
-        <button id="btn-diagrams" class="tb" type="button" aria-haspopup="true" aria-expanded="false" title="Switch between your saved diagrams">My diagrams ▾</button>
-        <div id="diagrams-menu" class="dm-menu" hidden></div>
-      </span>
-      <button id="btn-new" class="tb" type="button" title="Start a new, empty diagram (the current one stays saved)">New</button>
-      <button id="btn-example" class="tb" type="button" title="Open the example robot as a new diagram">Example</button>
-      <button id="btn-open" class="tb" type="button">Open…</button>
-      <input id="file-open" type="file" accept=".json,application/json" hidden>
-      <button id="btn-save" class="tb" type="button" title="Download this robot as a file">Save file</button>
-      <button id="btn-share" class="tb" type="button" title="Copy a link that opens a copy of this robot">Share link</button>
-      <button id="btn-export" class="tb" type="button" title="Download a picture of the diagram">Export PNG</button>
-    </nav>
-    <div class="tb-group">
+    <!-- On wide screens these sit in the bar; on phones they fold into the ☰ menu. -->
+    <div class="tb-more" id="tb-more">
+      <input id="robot-name" class="robot-name" type="text" placeholder="Untitled robot" maxlength="60" aria-label="Robot name">
+      <nav class="tb-group tb-file" aria-label="File">
+        <span class="dm-wrap">
+          <button id="btn-diagrams" class="tb" type="button" aria-haspopup="true" aria-expanded="false" title="Switch between your saved diagrams">My diagrams ▾</button>
+          <div id="diagrams-menu" class="dm-menu" hidden></div>
+        </span>
+        <button id="btn-new" class="tb" type="button" title="Start a new, empty diagram (the current one stays saved)">New</button>
+        <button id="btn-example" class="tb" type="button" title="Open the example robot as a new diagram">Example</button>
+        <button id="btn-open" class="tb" type="button">Open…</button>
+        <input id="file-open" type="file" accept=".json,application/json" hidden>
+        <button id="btn-save" class="tb" type="button" title="Download this robot as a file">Save file</button>
+        <button id="btn-share" class="tb" type="button" title="Copy a link that opens a copy of this robot">Share link</button>
+        <button id="btn-export" class="tb" type="button" title="Download a picture of the diagram">Export PNG</button>
+      </nav>
+      <button id="btn-guide" class="tb outline" type="button" title="How FRC wiring works: power, wire sizes, CAN, network, status lights">📘 Wiring guide</button>
+      <a class="tb-credit" href="https://team4982.com" target="_blank" rel="noopener">FRC Wiring Sim by Team 4982 · Olympus Robotics</a>
+    </div>
+    <div class="tb-group tb-hist">
       <button id="btn-undo" class="tb icon" type="button" title="Undo (Ctrl+Z)" aria-label="Undo">
         <svg viewBox="0 0 20 20"><path d="M8 5 3 9.5 8 14M3.5 9.5H12a5 5 0 0 1 0 10h-2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" transform="translate(0 -2)"/></svg>
       </button>
@@ -45,10 +50,12 @@
       </button>
     </div>
     <div class="spacer"></div>
-    <button id="btn-guide" class="tb outline" type="button" title="How FRC wiring works: power, wire sizes, CAN, network, status lights">📘 Wiring guide</button>
     <button id="btn-power" class="power" type="button" aria-pressed="false" title="Show status lights and problem outlines">
       <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v7M5.5 5a6.5 6.5 0 1 0 9 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
       <span id="btn-power-label">Power on</span>
+    </button>
+    <button id="btn-menu" class="tb icon tb-menu" type="button" aria-label="Menu" aria-expanded="false" aria-controls="tb-more">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5.5h14M3 10h14M3 14.5h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
     </button>
   </header>
 
@@ -74,6 +81,22 @@
       </div>
     </aside>
   </main>
+
+  <!-- Phones only: opens the parts list, the details of what's selected, or the wiring check. -->
+  <nav class="tabbar" aria-label="Panels">
+    <button class="tab" type="button" data-sheet="parts" aria-pressed="false">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3h6v6H3zM11 3h6v6h-6zM3 11h6v6H3zM11 11h6v6h-6z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+      <span>Parts</span>
+    </button>
+    <button class="tab" type="button" data-sheet="details" aria-pressed="false">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 5h12M4 10h12M4 15h8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      <span>Details</span><i class="tab-dot" id="tab-sel-dot" hidden></i>
+    </button>
+    <button class="tab" type="button" data-sheet="check" aria-pressed="false">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10.5l4 4 8-9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>Check</span><i class="tab-count" id="tab-check-count" hidden></i>
+    </button>
+  </nav>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script type="module" src="js/main.js"></script>
